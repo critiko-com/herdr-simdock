@@ -2,7 +2,7 @@
 
 Use any iPhone or iPad simulator from Xcode in [Herdr](https://herdr.dev)'s side panel, beside your terminals. Click it, type in it, fold it, and let your coding agent use it too.
 
-![SimDock](preview.png)
+![SimDock: an iPhone simulator beside the terminals in Herdr, and a half-open iPhone Duo. Devices: iPhone, iPad, iPhone Duo. You: click, swipe, type, rotate, screenshot, record, attach to a prompt, dark mode, 9:41 status bar. Your agent: taps and types by itself, checks its own screenshots, one simulator per repo, every touch shows](preview.png)
 
 ## Install
 
