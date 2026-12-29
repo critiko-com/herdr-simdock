@@ -16,6 +16,7 @@ SimDock is a Herdr layout and mod that shows a live iOS simulator beside the ter
 | `mods/simdock/helper/agent.swift` | The `simdock` command |
 | `mods/simdock-frames/` | Holds the pictures. Never commit them |
 | `skills/simdock/SKILL.md` | Teaches agents the `simdock` command |
+| `scripts/check.sh` | Every check, for you and for CI |
 | `docs/` | For agents: installing, and why the code is as it is |
 
 Read [docs/how-it-works.md](docs/how-it-works.md) before you change the helper, input or pictures. Most odd-looking code is there for a reason listed in it.
@@ -32,6 +33,12 @@ sh mods/simdock/helper/build.sh
 ```
 
 Then look at it: `herdr-app do layout.switch --name simdock`, `herdr-app shot out.png`. A passing check doesn't mean it draws right. If the window is covered, `shot` is one frame behind: take two.
+
+Before you commit, run what CI runs:
+
+```sh
+sh scripts/check.sh
+```
 
 Herdr's own API is in `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts`.
 
@@ -50,4 +57,5 @@ Herdr's own API is in `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts`.
 - Only Xcode is required. Anything else stays optional and is never bundled.
 - Say it short, in plain English. README is for people, `docs/` for agents.
 - If you change what it does, update `RECIPE.md`. It must describe only what works.
+- CI runs on GitHub's Intel Macs, because its Apple silicon ones often never start. They have Xcode 26, so run the checks yourself with Xcode 27. Never on a self-hosted one: this repo is public, and anyone's pull request would run there.
 - No secrets, personal paths or real project names in files or screenshots.
