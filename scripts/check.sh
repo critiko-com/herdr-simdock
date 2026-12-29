@@ -24,7 +24,7 @@ for page in README.md RECIPE.md AGENTS.md; do
   done
 done
 
-out=$(sh mods/simdock/helper/build.sh | tail -1)
+out=$(sh mods/simdock/helper/build.sh) || fail "the helper did not build"
 [ -x "$out/simdockd" ] || fail "simdockd did not build"
 [ -x "$out/guest" ] || fail "guest did not build"
 sh mods/simdock/simdock help | grep -q '^simdock - ' || fail "simdock help does not run"
