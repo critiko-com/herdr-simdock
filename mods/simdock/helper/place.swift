@@ -91,6 +91,11 @@ struct Running: Codable {
             child.standardOutput = out
             child.standardError = err
             try child.run()
+            var wait = pollfd(fd: out.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&wait, 1, 20_000) > 0 else {
+                child.terminate()
+                throw Failure("The simulator didn't answer in time")
+            }
             guard !out.fileHandleForReading.availableData.isEmpty, let new = find(udid, place) else {
                 let why = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 throw Failure(why.trimmingCharacters(in: .whitespacesAndNewlines))

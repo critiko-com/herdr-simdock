@@ -106,13 +106,18 @@ export default class SimDock extends View {
       this.following = false;
       if (moved) Object.assign(this, { space, menu: null, note: null });
       const now = this.phase.device?.id, mine = this.chosen[this.place];
-      if (moved || (mine ? mine !== now : this.others(now).length)) this.turnTo(this.target(), cx);
+      if (mine && mine !== this.looked && !this.devices?.some((d) => d.id === mine)) {
+        this.looked = mine;
+        this.devices = await listDevices().catch(() => this.devices);
+      }
+      const next = this.target();
+      if (moved || (next?.id === mine ? next?.id !== now : this.others(now).length)) this.turnTo(next, cx);
     });
   }
 
   turnTo(device, cx) {
-    this.hurry = true;
     if (device && device.id === this.phase.device?.id) return;
+    this.hurry = true;
     this.link?.close();
     this.recall(device);
     this.set(device ? (device.on ? "connecting" : this.booting === device.id ? "booting" : "off") : "starting", cx, device ? { device } : {});
@@ -197,7 +202,7 @@ export default class SimDock extends View {
         break;
       case "frame": {
         const { link } = this, now = Date.now();
-        link.ready ??= now + (this.picture ? 0 : FIRST_MS);
+        link.ready ??= now + (this.seen[device.id] ? 0 : FIRST_MS);
         cx.timer.after(Math.max(LOAD_MS, link.ready - now), (cx) => {
           if (this.link !== link) return;
           this.order = [...this.order.filter((i) => i !== m.slot), m.slot];

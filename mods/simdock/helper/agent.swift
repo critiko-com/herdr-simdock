@@ -220,7 +220,8 @@ func agent(_ input: [String], _ place: Place) -> Never {
             if why == Simulator.off { break }
             usleep(300_000)
         }
-        fail(why == Simulator.off ? "\(devices().first { $0.id == udid }?.name ?? udid) is off. Start it with: simdock use \(udid)" : why)
+        guard let d = devices().first(where: { $0.id == udid }) else { fail("This space's simulator was deleted. See: simdock devices, then: simdock use <name>") }
+        fail(why == Simulator.off ? "\(d.name) is off. Start it with: simdock use \(udid)" : why)
     }
     let caller = connect()
 
