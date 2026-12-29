@@ -55,6 +55,8 @@ export default class SimDock extends View {
     this.tab = focused()?.tab ?? null;
     this.chosen = {};
     this.seen = {};
+    this.picks = 0;
+    this.saving = 0;
     this.focus = cx.focus_handle();
     this.devices = null;
     this.phase = { is: "starting" };
@@ -101,8 +103,11 @@ export default class SimDock extends View {
     if (this.following) return;
     this.following = true;
     cx.spawn(async (cx) => {
-      const space = this.slot === "panel" ? focused()?.space ?? this.space : this.space, moved = space !== this.space;
-      try { this.chosen = await simulators(); } finally { this.following = false; }
+      const space = this.slot === "panel" ? focused()?.space ?? this.space : this.space, moved = space !== this.space, picks = this.picks;
+      let chosen;
+      try { chosen = await simulators(); } finally { this.following = false; }
+      if (this.saving || picks !== this.picks) return;
+      this.chosen = chosen;
       if (moved) Object.assign(this, { space, menu: null, note: null });
       const now = this.phase.device?.id, mine = this.chosen[this.place];
       if (mine && mine !== this.looked && !this.devices?.some((d) => d.id === mine)) {
@@ -179,7 +184,7 @@ export default class SimDock extends View {
         this.duo = false;
         this.slim = undefined;
         this.loadState(device, cx);
-        if (this.target()?.id === device.id) await this.link.read((m) => this.hear(m, device, cx));
+        if (!this.hidden() && this.target()?.id === device.id) await this.link.read((m) => this.hear(m, device, cx));
       } catch (e) {
         if (this.booting !== device?.id || !device) this.set("error", cx, { device, message: String(e?.message ?? e) });
       }
@@ -234,7 +239,9 @@ export default class SimDock extends View {
   pick(device, cx) {
     this.menu = null;
     this.chosen = { ...this.chosen, [this.place]: device.id };
-    this.work(cx, () => remember(this.place, device.id));
+    this.picks++;
+    this.saving++;
+    this.work(cx, () => remember(this.place, device.id).finally(() => { this.saving--; }));
     this.turnTo(device, cx);
     if (!device.on) this.boot(device, cx);
     cx.notify();
@@ -615,7 +622,9 @@ export default class SimDock extends View {
   }
 
   phone(t) {
-    const size = this.fit(), bent = Boolean(this.picture?.bent);
+    const pic = this.picture;
+    if (!pic || !["live", "connecting"].includes(this.phase.is)) return this.message(t);
+    const size = this.fit(), bent = Boolean(pic.bent);
     const rim = bent ? 0 : Math.max(5, Math.min(size.w, size.h) * 0.024), r = bent ? [0, 0, 0, 0] : this.corners(size);
     const shape = (el, more) => el.rounded_tl(r[0] + more).rounded_tr(r[1] + more).rounded_br(r[2] + more).rounded_bl(r[3] + more);
     const live = this.phase.is === "live";
@@ -629,7 +638,7 @@ export default class SimDock extends View {
           .on_scroll_wheel((e, cx) => { cx.stop_propagation(); this.scroll(e, cx); })
           .on_pinch((e) => this.pinch(e)))
         .on_drop((e, cx) => this.add(e.paths, cx))
-        .children(this.order.map((i) => shape(image(`mods/simdock-frames/${this.picture.from}-${i}.jpg`).id(`frame-${i}`).absolute().top(0).left(0).w(size.w).h(size.h), 0)))
+        .children(this.order.map((i) => shape(image(`mods/simdock-frames/${pic.from}-${i}.jpg`).id(`frame-${i}`).absolute().top(0).left(0).w(size.w).h(size.h), 0)))
         .when(Boolean(this.spot), (el) => el.child(div().id("spot").absolute().size(30).rounded(15).border(2).border_color("#ffffff").bg("#3b82f6aa")
           .left(this.spot.p[0] * size.w - 15).top(this.spot.p[1] * size.h - 15))));
   }
@@ -685,7 +694,7 @@ export default class SimDock extends View {
   render() {
     const t = theme();
     if (props()?.part === "button") return this.button(t);
-    const popup = this.popup(t), shows = this.picture && (this.phase.is === "live" || this.phase.is === "connecting");
+    const popup = this.popup(t);
     const stage = div().id("stage").relative().flex_1().min_h(0).w_full()
       .on_size_change((size, cx) => {
         const z = settings().zoom ?? 1;
@@ -693,7 +702,7 @@ export default class SimDock extends View {
         cx.notify();
       })
       .child(v_flex().id("scroll").size_full().when(this.zoom !== null, (el) => el.overflow_scrollbar())
-        .child(v_flex().flex_none().items_center().justify_center().min_w("100%").min_h("100%").p(6).child(shows ? this.phone(t) : this.message(t))));
+        .child(v_flex().flex_none().items_center().justify_center().min_w("100%").min_h("100%").p(6).child(this.phone(t))));
     return v_flex().id("simdock").size_full().min_w(0).bg(t.background).text_color(t.foreground)
       .track_focus(this.focus).on_key_down((e, cx) => this.typed(e, cx))
       .child(this.head(t))
