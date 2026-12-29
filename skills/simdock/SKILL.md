@@ -17,6 +17,7 @@ simdock tap 200 420 --shot        # tap, wait until still, print a screenshot's 
 simdock type "안녕 hello" --shot   # into the focused field, any language
 simdock swipe 200 700 200 200     # or: simdock scroll down
 simdock key cmd-a backspace       # enter, tab, escape, arrows, cmd-... 
+simdock keyboard                  # show or hide the on-screen keyboard
 simdock home | rotate | lock | fold open
 ```
 
@@ -29,9 +30,11 @@ simdock home | rotate | lock | fold open
    `xcodebuild ... -destination "id=<UDID>"`, `xcrun simctl install <UDID> <App.app>`,
    `xcrun simctl launch <UDID> <bundle id>`.
 3. `simdock screenshot` and read the picture it names. One pixel is one point, so
-   the position of something in the picture is where to tap. No conversion.
+   the position of something in the picture is where to tap. No conversion. If
+   your viewer shrinks pictures, scale back to the size `simdock status` prints.
 4. Act with `--shot` and read the new picture before the next step. Don't guess
    positions from an older one: scrolling, rotating and folding move everything.
+   If a tap did nothing, you probably missed: aim at the middle of the control.
 
 If an iOS feature fails only here (contacts, push, widgets), its service may be
 turned off: `simslim status <UDID>`.
