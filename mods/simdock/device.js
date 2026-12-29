@@ -1,4 +1,4 @@
-import { exec, appHome, home } from "herdr";
+import { exec, appHome, home, readTextFile, writeTextFile } from "herdr";
 import net from "net";
 
 export async function simctl(...args) {
@@ -18,10 +18,18 @@ export async function listDevices() {
   }).sort((a, b) => b.os.localeCompare(a.os, undefined, { numeric: true }));
 }
 
-export async function askedFor() {
-  const file = `${home()}/Library/Caches/herdr-simdock/run/pick`;
-  const r = await exec("/bin/sh", ["-c", 'cat "$1" 2>/dev/null && rm -f "$1"', "sh", file]).catch(() => null);
-  return r?.stdout.trim() || null;
+const SPACES = () => `${appHome()}/data/simdock/spaces.json`;
+const read = (text) => { try { return JSON.parse(text ?? "{}"); } catch { return {}; } };
+
+export const simulators = async () => read(await readTextFile(SPACES()).catch(() => null));
+
+export async function remember(place, id) {
+  await exec("mkdir", ["-p", `${appHome()}/data/simdock`]);
+  for (let tries = 0; ; tries++) {
+    const text = await readTextFile(SPACES());
+    try { return await writeTextFile(SPACES(), `${JSON.stringify({ ...read(text), [place]: id }, null, 2)}\n`, text); }
+    catch (e) { if (tries === 3) throw e; }
+  }
 }
 
 let building = null;
@@ -42,10 +50,8 @@ function decode(bytes) {
 }
 
 export class Link {
-  static async open(udid, view, slot) {
-    const folder = await helperFolder();
-    const r = await exec(`${folder}/simdockd`, ["start", "--udid", udid, "--view", view, "--slot", String(slot),
-      "--frames", `${appHome()}/mods/simdock-frames`, "--guest", `${folder}/guest`]);
+  static async open(udid) {
+    const r = await exec(`${await helperFolder()}/simdockd`, ["start", "--home", appHome(), "--udid", udid]);
     if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "simdockd");
     const { port, token } = JSON.parse(r.stdout);
     const link = new Link();

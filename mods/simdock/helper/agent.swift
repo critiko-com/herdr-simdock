@@ -1,12 +1,12 @@
 import Foundation
 
 let agentHelp = """
-simdock - use the iOS simulator that SimDock is showing in Herdr
+simdock - use this space's iOS simulator, the one SimDock shows in Herdr
 
-  simdock show                     open SimDock if it isn't, and wait for it
+  simdock use <name or UDID>       choose this space's simulator and start it
   simdock status                   the device, its size in points, its UDID
-  simdock devices                  every simulator, the shown one marked
-  simdock use <name or UDID>       show another one, starting it if it's off
+  simdock devices                  every simulator, and which space uses it
+  simdock show                     open SimDock beside you
 
   simdock screenshot [file.png]    save the screen and print the file's path
   simdock tap <x> <y>              --hold <ms> for a long press
@@ -18,44 +18,15 @@ simdock - use the iOS simulator that SimDock is showing in Herdr
   simdock rotate                   a quarter turn to the left
   simdock fold closed|book|open    iPhone Duo
 
+Each Herdr space has its own simulator, and it works whether or not the space is
+on screen. --device <name or UDID> uses another one just this once.
+
 x and y are points from the top left. Screenshots are one pixel per point, so
 a position in one is where to tap (--full saves every pixel instead).
 Add --shot to any action to wait until the screen is still and get a screenshot
 of the result. For apps, use the UDID from `status` with xcrun simctl:
 install, launch, terminate, openurl, get_app_container.
 """
-
-let runFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/herdr-simdock/run")
-
-struct Running {
-    let file: URL, port: Int, token: String, pid: pid_t, udid: String, view: String
-
-    static func file(_ view: String) -> URL { runFolder.appendingPathComponent("\(view).json") }
-
-    static func write(view: String, port: Int, token: String, udid: String) {
-        let manager = FileManager.default
-        try? manager.createDirectory(at: runFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let body: [String: Any] = ["port": port, "token": token, "pid": Int(getpid()), "udid": udid, "view": view]
-        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-        let path = file(view).path
-        try? manager.removeItem(atPath: path)
-        manager.createFile(atPath: path, contents: data, attributes: [.posixPermissions: 0o600])
-    }
-
-    static func remove(view: String) {
-        if let mine = all().first(where: { $0.view == view }), mine.pid == getpid() { try? FileManager.default.removeItem(at: mine.file) }
-    }
-
-    static func all() -> [Running] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: runFolder, includingPropertiesForKeys: nil)) ?? []
-        return files.compactMap { url -> Running? in
-            guard let data = try? Data(contentsOf: url), let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let port = m["port"] as? Int, let token = m["token"] as? String, let pid = m["pid"] as? Int,
-                  let udid = m["udid"] as? String, let view = m["view"] as? String, kill(pid_t(pid), 0) == 0 else { return nil }
-            return Running(file: url, port: port, token: token, pid: pid_t(pid), udid: udid, view: view)
-        }.sorted { ($0.view == "panel" ? 1 : 0, $0.pid) > ($1.view == "panel" ? 1 : 0, $1.pid) }
-    }
-}
 
 final class Caller {
     private let fd: Int32
@@ -100,7 +71,7 @@ final class Caller {
                 }
             }
             let n = read(fd, &chunk, chunk.count)
-            guard n > 0 else { fail("SimDock stopped answering. Try: simdock show") }
+            guard n > 0 else { fail("The simulator stopped answering. Try again.") }
             buffer.append(contentsOf: chunk[..<n])
         }
     }
@@ -108,8 +79,9 @@ final class Caller {
     func finish() { send("sync"); _ = wait("done") }
 }
 
-private func shell(_ tool: String, _ arguments: [String]) -> (ok: Bool, out: String) {
+private func shell(_ tool: String, _ arguments: [String], _ more: [String: String] = [:]) -> (ok: Bool, out: String) {
     let p = Process(), out = Pipe()
+    p.environment = ProcessInfo.processInfo.environment.merging(more) { _, b in b }
     p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     p.arguments = [tool] + arguments
     p.standardOutput = out
@@ -121,15 +93,25 @@ private func shell(_ tool: String, _ arguments: [String]) -> (ok: Bool, out: Str
     return (p.terminationStatus == 0, String(decoding: data, as: UTF8.self))
 }
 
-private func ownPane() -> String? {
-    guard let me = ProcessInfo.processInfo.environment["HC_TERMINAL_ID"] else { return nil }
-    let all = (try? JSONSerialization.jsonObject(with: Data(shell("herdr-app", ["ls"]).out.utf8))) as? [String: Any]
-    for space in all?["spaces"] as? [[String: Any]] ?? [] {
-        for tab in space["tabs"] as? [[String: Any]] ?? [] {
-            for t in tab["terminals"] as? [[String: Any]] ?? [] where t["terminal"] as? String == me { return t["pane"] as? String }
+private struct Spaces {
+    var names: [String: String] = [:], mine: String?, pane: String?, shown: String?
+
+    init(_ place: Place) {
+        let me = ProcessInfo.processInfo.environment["HC_TERMINAL_ID"]
+        let all = (try? JSONSerialization.jsonObject(with: Data(herdr(place, ["ls"]).out.utf8))) as? [String: Any]
+        for space in all?["spaces"] as? [[String: Any]] ?? [] {
+            guard let id = space["id"] as? String else { continue }
+            names[id] = space["name"] as? String ?? id
+            if space["active"] as? Bool == true { shown = id }
+            for tab in space["tabs"] as? [[String: Any]] ?? [] {
+                for t in tab["terminals"] as? [[String: Any]] ?? [] where me != nil && t["terminal"] as? String == me { (mine, pane) = (id, t["pane"] as? String) }
+            }
         }
     }
-    return nil
+}
+
+private func herdr(_ place: Place, _ arguments: [String]) -> (ok: Bool, out: String) {
+    shell("herdr-app", arguments, ["HERDR_APP_HOME": place.home.path])
 }
 
 private struct Listed { let id: String, name: String, os: String, on: Bool }
@@ -169,12 +151,12 @@ private func usage(_ c: Character) -> (code: Int, shift: Bool)? {
     return nil
 }
 
-func agent(_ input: [String]) -> Never {
+func agent(_ input: [String], _ place: Place) -> Never {
     var words: [String] = [], flags: [String: String] = [:], rest = input[...]
     while let word = rest.popFirst() {
         switch word {
-        case "--shot", "--full": flags[word] = ""
-        case "--hold", "--ms": flags[word] = rest.popFirst() ?? ""
+        case "--shot", "--full", "--share": flags[word] = ""
+        case "--hold", "--ms", "--device": flags[word] = rest.popFirst() ?? ""
         case "--": words += rest; rest = []
         default: words.append(word)
         }
@@ -187,53 +169,61 @@ func agent(_ input: [String]) -> Never {
     }
     func ms(_ flag: String, _ usual: Double) -> Double { min(10_000, max(0, Double(flags[flag] ?? "") ?? usual)) }
 
-    if command == "devices" {
-        let shown = Running.all().first?.udid
-        for d in devices() { print("\(d.id == shown ? "*" : " ") \(d.name)  \(d.os)  \(d.on ? "on " : "off")  \(d.id)") }
-        exit(0)
+    let spaces = Spaces(place), space = spaces.mine ?? spaces.shown, chosen = place.simulators()
+    func users(_ udid: String) -> [String] {
+        let theirs = chosen.filter { $0.value == udid }.compactMap { $0.key.split(separator: "/").first.map(String.init) }
+        return Set(theirs).subtracting([space ?? ""]).compactMap { spaces.names[$0] }.sorted()
     }
-    if command == "show", Running.all().isEmpty {
-        if shell("herdr-app", ["status"]).out.contains("\"layout\": \"simdock\"") { _ = shell("herdr-app", ["do", "layout.show", "--id", "simdock"]) }
-        else if !shell("herdr-app", ["do", "pane.split", "--direction", "right", "--mod", "simdock"] + (ownPane().map { ["--pane", $0] } ?? [])).ok { fail("Couldn't open SimDock. Is Herdr running?") }
-        let until = Date().addingTimeInterval(20)
-        while Running.all().isEmpty { if Date() > until { fail("SimDock is open, but its simulator is off or it isn't on screen: Herdr rests what is in a tab nobody is looking at. Start one with: simdock use <name>") }; usleep(300_000) }
-    }
-    func find(_ seconds: Double) -> (Running, Caller)? {
-        let until = Date().addingTimeInterval(seconds)
-        while true {
-            if let r = Running.all().first, let c = Caller(r) { return (r, c) }
-            if Date() > until { return nil }
-            usleep(200_000)
-        }
-    }
-    var wanted: Listed?
-    if command == "use" {
-        let want = arguments.joined(separator: " "), list = devices()
-        wanted = list.first { $0.id == want } ?? list.first { $0.name == want && $0.on } ?? list.first { $0.name == want }
-        guard let d = wanted else { fail("No simulator called \"\(want)\". See: simdock devices") }
-        if find(2) == nil {
-            try? FileManager.default.createDirectory(at: runFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try? d.id.write(to: runFolder.appendingPathComponent("pick"), atomically: true, encoding: .utf8)
-            _ = shell("xcrun", ["simctl", "bootstatus", d.id, "-b"])
-        }
-    }
-    guard var (running, caller) = find(command == "use" ? 15 : 4) else {
-        try? FileManager.default.removeItem(at: runFolder.appendingPathComponent("pick"))
-        fail("SimDock isn't on screen with a running simulator. Run: simdock show, then: simdock use <name>")
+    func simulator(_ want: String) -> Listed {
+        let list = devices()
+        guard let d = list.first(where: { $0.id == want }) ?? list.first(where: { $0.name == want && $0.on }) ?? list.first(where: { $0.name == want })
+        else { fail("No simulator called \"\(want)\". See: simdock devices") }
+        return d
     }
 
-    if let d = wanted {
-        if running.udid != d.id {
-            caller.send("pick", ["udid": d.id])
-            if !d.on { _ = shell("xcrun", ["simctl", "bootstatus", d.id, "-b"]) }
-            let until = Date().addingTimeInterval(120)
-            while true {
-                if let now = Running.all().first(where: { $0.view == running.view }), now.udid == d.id, let c = Caller(now) { (running, caller) = (now, c); break }
-                if Date() > until { fail("\(d.name) didn't start in time.") }
-                usleep(300_000)
-            }
+    if command == "devices" {
+        for d in devices() {
+            let others = users(d.id).joined(separator: ", ")
+            print("\(space.flatMap { chosen[$0] } == d.id ? "*" : " ") \(d.name)  \(d.os)  \(d.on ? "on " : "off")  \(d.id)\(others.isEmpty ? "" : "  used by \(others)")")
         }
+        exit(0)
     }
+    if command == "show" {
+        if spaces.mine == nil || spaces.mine == spaces.shown {
+            if herdr(place, ["status"]).out.contains("\"layout\": \"simdock\"") { _ = herdr(place, ["do", "layout.show", "--id", "simdock"]) }
+            else if !herdr(place, ["do", "simdock.here"]).ok {
+                let beside = spaces.pane.map { ["--pane", $0] } ?? []
+                guard herdr(place, ["do", "pane.split", "--direction", "right", "--mod", "simdock"] + beside).ok
+                else { fail("Couldn't open SimDock. Is Herdr running?") }
+            }
+        } else { print("This space isn't on screen, so there's nothing to open. Every other command works anyway.") }
+    }
+
+    var udid = flags["--device"].map { simulator($0).id } ?? space.flatMap { chosen[$0] }
+    if command == "use" {
+        let d = simulator(arguments.joined(separator: " ")), others = users(d.id)
+        if !others.isEmpty, flags["--share"] == nil {
+            fail("\(d.name) is used by \(others.joined(separator: ", ")). Use another (simdock devices), make one (xcrun simctl create), or add --share to use it together.")
+        }
+        guard let space else { fail("Herdr shows no space to choose a simulator for.") }
+        do { try place.remember(d.id, for: space) } catch { fail("\(error)") }
+        if !d.on { _ = shell("xcrun", ["simctl", "bootstatus", d.id, "-b"]) }
+        udid = d.id
+    }
+    guard let udid else {
+        fail(command == "show" ? "This space has no simulator yet. Run: simdock use <name>" : "This space has no simulator yet. See: simdock devices, then: simdock use <name>")
+    }
+    func connect() -> Caller {
+        var why = "The simulator doesn't answer"
+        for _ in 0..<3 {
+            do { if let c = Caller(try Running.start(udid, place)) { return c } } catch { why = "\(error)" }
+            if why == Simulator.off { break }
+            usleep(300_000)
+        }
+        guard let d = devices().first(where: { $0.id == udid }) else { fail("This space's simulator was deleted. See: simdock devices, then: simdock use <name>") }
+        fail(why == Simulator.off ? "\(d.name) is off. Start it with: simdock use \(udid)" : why)
+    }
+    let caller = connect()
 
     caller.send("state")
     let state = caller.wait("state")
@@ -253,7 +243,7 @@ func agent(_ input: [String]) -> Never {
     func shoot(_ path: String?, still: Bool) {
         var file = path.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         if file == nil {
-            let folder = runFolder.deletingLastPathComponent().appendingPathComponent("screenshots")
+            let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/herdr-simdock/screenshots")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd-HHmmss-SSS"
             file = folder.appendingPathComponent("agent-\(f.string(from: Date())).png")
@@ -265,7 +255,7 @@ func agent(_ input: [String]) -> Never {
 
     switch command {
     case "show", "status", "use":
-        print("\(state["name"] ?? "")  \(state["udid"] ?? "")\n\(Int(width)) x \(Int(height)) points\((state["duo"] as? Bool ?? false) ? ", \(state["pose"] ?? "")" : "")")
+        print("\(state["name"] ?? "")  \(state["udid"] ?? "")\n\(Int(width)) x \(Int(height)) points\((state["pose"] as? String).flatMap { state["duo"] as? Bool == true && !$0.isEmpty ? ", " + $0 : nil } ?? "")")
     case "screenshot": shoot(arguments.first, still: false); exit(0)
     case "tap":
         let p = at(number(0), number(1))
