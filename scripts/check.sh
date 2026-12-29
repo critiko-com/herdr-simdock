@@ -19,7 +19,7 @@ if git grep -nE '(^|[[:space:];{}])(//|/\*)' -- 'mods/*.js' 'mods/*.swift' 'mods
 [ "$(grep -cE '^[[:space:]]*//' mods/simdock/helper/guest.m)" = 2 ] || fail "guest.m keeps only its two-line notice"
 
 for page in README.md RECIPE.md AGENTS.md; do
-  for link in $(grep -oE '\]\([^)h#][^)]*\)|src="[^"]+"' "$page" | sed -E 's/^\]\(//; s/\)$//; s/^src="//; s/"$//'); do
+  for link in $(grep -oE '\]\([^)]+\)|src="[^"]+"' "$page" | sed -E 's/^\]\(//; s/\)$//; s/^src="//; s/"$//' | grep -vE '^(https?:|#)'); do
     [ -e "$link" ] || fail "$page links to $link, which doesn't exist"
   done
 done
