@@ -102,8 +102,7 @@ export default class SimDock extends View {
     this.following = true;
     cx.spawn(async (cx) => {
       const space = this.slot === "panel" ? focused()?.space ?? this.space : this.space, moved = space !== this.space;
-      this.chosen = await simulators();
-      this.following = false;
+      try { this.chosen = await simulators(); } finally { this.following = false; }
       if (moved) Object.assign(this, { space, menu: null, note: null });
       const now = this.phase.device?.id, mine = this.chosen[this.place];
       if (mine && mine !== this.looked && !this.devices?.some((d) => d.id === mine)) {

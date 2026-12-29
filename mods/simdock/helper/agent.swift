@@ -98,7 +98,7 @@ private struct Spaces {
 
     init(_ place: Place) {
         let me = ProcessInfo.processInfo.environment["HC_TERMINAL_ID"]
-        let all = (try? JSONSerialization.jsonObject(with: Data(herdr(place, "ls").out.utf8))) as? [String: Any]
+        let all = (try? JSONSerialization.jsonObject(with: Data(herdr(place, ["ls"]).out.utf8))) as? [String: Any]
         for space in all?["spaces"] as? [[String: Any]] ?? [] {
             guard let id = space["id"] as? String else { continue }
             names[id] = space["name"] as? String ?? id
@@ -110,7 +110,7 @@ private struct Spaces {
     }
 }
 
-private func herdr(_ place: Place, _ arguments: String...) -> (ok: Bool, out: String) {
+private func herdr(_ place: Place, _ arguments: [String]) -> (ok: Bool, out: String) {
     shell("herdr-app", arguments, ["HERDR_APP_HOME": place.home.path])
 }
 
@@ -190,10 +190,10 @@ func agent(_ input: [String], _ place: Place) -> Never {
     }
     if command == "show" {
         if spaces.mine == nil || spaces.mine == spaces.shown {
-            if herdr(place, "status").out.contains("\"layout\": \"simdock\"") { _ = herdr(place, "do", "layout.show", "--id", "simdock") }
-            else if !herdr(place, "do", "simdock.here").ok {
+            if herdr(place, ["status"]).out.contains("\"layout\": \"simdock\"") { _ = herdr(place, ["do", "layout.show", "--id", "simdock"]) }
+            else if !herdr(place, ["do", "simdock.here"]).ok {
                 let beside = spaces.pane.map { ["--pane", $0] } ?? []
-                guard shell("herdr-app", ["do", "pane.split", "--direction", "right", "--mod", "simdock"] + beside, ["HERDR_APP_HOME": place.home.path]).ok
+                guard herdr(place, ["do", "pane.split", "--direction", "right", "--mod", "simdock"] + beside).ok
                 else { fail("Couldn't open SimDock. Is Herdr running?") }
             }
         } else { print("This space isn't on screen, so there's nothing to open. Every other command works anyway.") }

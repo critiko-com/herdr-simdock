@@ -97,6 +97,7 @@ struct Running: Codable {
                 throw Failure("The simulator didn't answer in time")
             }
             guard !out.fileHandleForReading.availableData.isEmpty, let new = find(udid, place) else {
+                child.terminate()
                 let why = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 throw Failure(why.trimmingCharacters(in: .whitespacesAndNewlines))
             }
