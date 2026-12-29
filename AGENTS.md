@@ -57,5 +57,5 @@ Herdr's own API is in `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts`.
 - Only Xcode is required. Anything else stays optional and is never bundled.
 - Say it short, in plain English. README is for people, `docs/` for agents.
 - If you change what it does, update `RECIPE.md`. It must describe only what works.
-- CI runs on GitHub's own runners. Never on a self-hosted one: this repo is public, and anyone's pull request would run there.
+- CI runs on GitHub's Intel Macs, because its Apple silicon ones often never start. They have Xcode 26, so run the checks yourself with Xcode 27. Never on a self-hosted one: this repo is public, and anyone's pull request would run there.
 - No secrets, personal paths or real project names in files or screenshots.
