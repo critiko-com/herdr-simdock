@@ -607,7 +607,7 @@ export default class SimDock extends View {
   }
 
   corners(size) {
-    const { pad, duo, panel, turn } = this.picture;
+    const { pad, duo, panel, turn } = this.picture ?? {};
     const short = Math.min(size.w, size.h), round = short * (pad ? 0.025 : duo ? 0.115 : 0.135);
     if (!duo || panel !== 1) return [round, round, round, round];
     const tight = short * 0.02, folded = [tight, round, round, tight];
