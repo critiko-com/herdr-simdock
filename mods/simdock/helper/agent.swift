@@ -170,7 +170,10 @@ func agent(_ input: [String], _ place: Place) -> Never {
     func ms(_ flag: String, _ usual: Double) -> Double { min(10_000, max(0, Double(flags[flag] ?? "") ?? usual)) }
 
     let spaces = Spaces(place), space = spaces.mine ?? spaces.shown, chosen = place.simulators()
-    func users(_ udid: String) -> [String] { chosen.filter { $0.value == udid && $0.key != space }.compactMap { spaces.names[$0.key] }.sorted() }
+    func users(_ udid: String) -> [String] {
+        let theirs = chosen.filter { $0.value == udid }.compactMap { $0.key.split(separator: "/").first.map(String.init) }
+        return Set(theirs).subtracting([space ?? ""]).compactMap { spaces.names[$0] }.sorted()
+    }
     func simulator(_ want: String) -> Listed {
         let list = devices()
         guard let d = list.first(where: { $0.id == want }) ?? list.first(where: { $0.name == want && $0.on }) ?? list.first(where: { $0.name == want })

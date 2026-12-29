@@ -88,7 +88,8 @@ export default class SimDock extends View {
   get place() { return /^(panel|pane-1)$/.test(this.slot) ? this.space : `${this.space}/${this.slot}`; }
 
   others(id) {
-    return spaces().filter((s) => s.id !== this.space && this.chosen[s.id] === id).map((s) => s.name);
+    const theirs = Object.keys(this.chosen).filter((place) => this.chosen[place] === id).map((place) => place.split("/")[0]);
+    return spaces().filter((s) => s.id !== this.space && theirs.includes(s.id)).map((s) => s.name);
   }
 
   target() {
@@ -113,10 +114,14 @@ export default class SimDock extends View {
     this.hurry = true;
     if (device && device.id === this.phase.device?.id) return;
     this.link?.close();
+    this.recall(device);
+    this.set(device ? (device.on ? "connecting" : this.booting === device.id ? "booting" : "off") : "starting", cx, device ? { device } : {});
+  }
+
+  recall(device) {
     const before = device && this.seen[device.id];
     this.picture = before?.picture ?? null;
     this.order = before?.order ?? Array.from({ length: RING }, (_, i) => i);
-    this.set(device ? (device.on ? "connecting" : this.booting === device.id ? "booting" : "off") : "starting", cx, device ? { device } : {});
   }
 
   async wait(cx, ms) {
@@ -152,6 +157,7 @@ export default class SimDock extends View {
         if (this.hidden()) { await this.wait(cx, 700); continue; }
         this.devices = await listDevices();
         device = this.target();
+        if (device?.id !== this.phase.device?.id) this.recall(device);
         if (!device) { this.set(this.devices.length ? "pick" : "none", cx); await this.wait(cx, 2500); continue; }
         if (!device.on) {
           this.set(this.booting === device.id ? "booting" : "off", cx, { device });

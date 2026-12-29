@@ -1,8 +1,13 @@
 import Foundation
 
+func programPath(_ pid: pid_t) -> String? {
+    var path = [CChar](repeating: 0, count: 4096)
+    return proc_pidpath(pid, &path, 4096) > 0 ? String(cString: path) : nil
+}
+
 struct Place {
     let home: URL
-    let program = Bundle.main.executableURL!.resolvingSymlinksInPath().path
+    let program = programPath(getpid()) ?? CommandLine.arguments[0]
 
     var frames: URL { home.appendingPathComponent("mods/simdock-frames") }
     var data: URL { home.appendingPathComponent("data/simdock") }
@@ -54,8 +59,7 @@ struct Running: Codable {
 
     static func find(_ udid: String, _ place: Place) -> Running? {
         guard let data = try? Data(contentsOf: file(udid, place)), let r = try? JSONDecoder().decode(Running.self, from: data), kill(r.pid, 0) == 0 else { return nil }
-        var path = [CChar](repeating: 0, count: 4096)
-        return proc_pidpath(r.pid, &path, 4096) > 0 && String(cString: path) == r.program ? r : nil
+        return programPath(r.pid) == r.program ? r : nil
     }
 
     static func all(_ place: Place) -> [Running] {
@@ -78,6 +82,7 @@ struct Running: Codable {
                 if old.program == place.program { return old }
                 kill(old.pid, SIGTERM)
                 for _ in 0..<20 where kill(old.pid, 0) == 0 { usleep(50_000) }
+                if kill(old.pid, 0) == 0 { kill(old.pid, SIGKILL) }
             }
             let child = Process(), out = Pipe(), err = Pipe()
             child.executableURL = URL(fileURLWithPath: place.program)
