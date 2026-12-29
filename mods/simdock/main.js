@@ -100,23 +100,27 @@ export default class SimDock extends View {
   }
 
   follow(cx) {
-    if (this.following) return;
+    if (this.following || this.saving) return;
     this.following = true;
     cx.spawn(async (cx) => {
-      const space = this.slot === "panel" ? focused()?.space ?? this.space : this.space, moved = space !== this.space, picks = this.picks;
-      let chosen;
-      try { chosen = await simulators(); } finally { this.following = false; }
-      if (this.saving || picks !== this.picks) return;
-      this.chosen = chosen;
-      if (moved) Object.assign(this, { space, menu: null, note: null });
-      const now = this.phase.device?.id, mine = this.chosen[this.place];
-      if (mine && mine !== this.looked && !this.devices?.some((d) => d.id === mine)) {
-        this.looked = mine;
-        this.devices = await listDevices().catch(() => this.devices);
-      }
-      const next = this.target();
-      if (moved || (next?.id === mine ? next?.id !== now : this.others(now).length)) this.turnTo(next, cx);
+      try { await this.catchUp(cx); } finally { this.following = false; }
     });
+  }
+
+  async catchUp(cx) {
+    const space = this.slot === "panel" ? focused()?.space ?? this.space : this.space, moved = space !== this.space, picks = this.picks;
+    const chosen = await simulators();
+    if (picks !== this.picks) return;
+    this.chosen = chosen;
+    if (moved) Object.assign(this, { space, menu: null, note: null });
+    const now = this.phase.device?.id, mine = this.chosen[this.place];
+    if (mine && mine !== this.looked && !this.devices?.some((d) => d.id === mine)) {
+      const devices = await listDevices().catch(() => null);
+      if (devices) Object.assign(this, { devices, looked: mine });
+      if (picks !== this.picks) return;
+    }
+    const next = this.target();
+    if (moved || (next?.id === mine ? next?.id !== now : this.others(now).length)) this.turnTo(next, cx);
   }
 
   turnTo(device, cx) {
