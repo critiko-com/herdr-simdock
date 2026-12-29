@@ -163,7 +163,7 @@ export default class SimDock extends View {
   }
 
   async connect(cx) {
-    this.chosen = await simulators();
+    this.chosen = await simulators().catch(() => ({}));
     while (!this.closed) {
       let device = null;
       try {
