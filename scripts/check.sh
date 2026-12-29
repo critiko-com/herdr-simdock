@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 bad=0
+IFS='
+'
 fail() { echo "FAIL $1"; bad=1; }
 
 for f in $(git ls-files '*.json'); do python3 -m json.tool "$f" >/dev/null || fail "$f is not valid JSON"; done
