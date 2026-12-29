@@ -419,9 +419,10 @@ export default class SimDock extends View {
     const k = Math.max(0.05, this.zoom === null ? fitted : this.zoom * actual);
     const size = { w: Math.round(pic.w * k), h: Math.round(pic.h * k), zoom: k / actual };
     const edge = Math.min(pic.full, Math.ceil((Math.max(size.w, size.h) * 2 * (settings().zoom ?? 1)) / 200) * 200);
-    if (this.link && this.picture && edge !== this.edge) {
-      this.edge = edge;
-      this.link.send("view", { paused: this.paused, slow: this.slow, edge });
+    const behind = theme().background, wanted = `${edge} ${behind}`;
+    if (this.link && this.picture && wanted !== this.edge) {
+      this.edge = wanted;
+      this.link.send("view", { paused: this.paused, slow: this.slow, edge, behind });
     }
     return size;
   }
@@ -571,11 +572,12 @@ export default class SimDock extends View {
   }
 
   phone(t) {
-    const size = this.fit(), rim = Math.max(5, Math.min(size.w, size.h) * 0.024), r = this.corners(size);
+    const size = this.fit(), bent = Boolean(this.picture?.bent);
+    const rim = bent ? 0 : Math.max(5, Math.min(size.w, size.h) * 0.024), r = bent ? [0, 0, 0, 0] : this.corners(size);
     const shape = (el, more) => el.rounded_tl(r[0] + more).rounded_tr(r[1] + more).rounded_br(r[2] + more).rounded_bl(r[3] + more);
     const live = this.phase.is === "live";
-    return shape(div().id("phone").flex_none().p(rim).bg(BODY).border(1.5).border_color(RIM), rim).shadow_lg()
-      .child(shape(div().id("screen").relative().w(size.w).h(size.h).overflow_hidden().bg("#000000"), 0)
+    return shape(div().id("phone").flex_none(), rim).when(!bent, (el) => el.p(rim).bg(BODY).border(1.5).border_color(RIM).shadow_lg())
+      .child(shape(div().id("screen").relative().w(size.w).h(size.h).overflow_hidden().bg(bent ? t.background : "#000000"), 0)
         .cursor_default().accessibility_label(this.phase.device?.name ?? "Simulator")
         .when(live, (el) => el
           .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(e, cx); })

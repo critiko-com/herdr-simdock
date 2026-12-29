@@ -124,6 +124,53 @@ final class Panel {
                   surfaces: @convention(block) @escaping () -> Void, properties: @convention(block) @escaping () -> Void)
 }
 
+struct Bend: Equatable {
+    let w, h, tilt: Double
+
+    var rim: Double { max(5, min(w, h) * 0.024) }
+    var across: Bool { w > h }
+    var long: Double { max(w, h) + 2 * rim }
+    var short: Double { min(w, h) + 2 * rim }
+    private var eye: Double { long * 1.9 }
+
+    init?(size: CGSize, angle: Double) {
+        guard angle >= 90, angle < 176 else { return nil }
+        (w, h, tilt) = (size.width, size.height, (180 - angle) / 2 * .pi / 180)
+    }
+
+    private func seen(_ u: Double, _ v: Double) -> (Double, Double) {
+        let s = eye / (eye - abs(u) * sin(tilt))
+        return (u * cos(tilt) * s, v * s)
+    }
+
+    private func flat(_ x: Double, _ y: Double) -> (Double, Double) {
+        let u = abs(x) * eye / (eye * cos(tilt) + abs(x) * sin(tilt))
+        return (u * (x < 0 ? -1 : 1), y * (eye - u * sin(tilt)) / eye)
+    }
+
+    var size: CGSize {
+        let (a, b) = seen(long / 2, short / 2)
+        return across ? CGSize(width: 2 * a, height: 2 * b) : CGSize(width: 2 * b, height: 2 * a)
+    }
+
+    func onPicture(_ p: CGPoint) -> CGPoint {
+        let x = (p.x - 0.5) * w, y = (p.y - 0.5) * h
+        let (a, b) = across ? seen(x, y) : seen(y, x)
+        return CGPoint(x: (across ? a : b) / size.width + 0.5, y: (across ? b : a) / size.height + 0.5)
+    }
+
+    func onScreen(_ p: CGPoint) -> CGPoint {
+        let x = (p.x - 0.5) * size.width, y = (p.y - 0.5) * size.height
+        let (a, b) = across ? flat(x, y) : flat(y, x)
+        return CGPoint(x: (across ? a : b) / w + 0.5, y: (across ? b : a) / h + 0.5)
+    }
+
+    func corner(_ u: Double, _ v: Double) -> CIVector {
+        let (a, b) = seen(u, v)
+        return across ? CIVector(x: size.width / 2 + a, y: size.height / 2 + b) : CIVector(x: size.width / 2 + b, y: size.height / 2 + a)
+    }
+}
+
 final class Screen {
     let queue = DispatchQueue(label: "simdock.screen", qos: .userInteractive)
     private let device: NSObject
@@ -133,6 +180,9 @@ final class Screen {
     private(set) var panels: [Panel] = []
     private var inner = false
     private var last: (surface: UInt32, seed: UInt32, turn: Int, size: Int)?
+    private var angle = 180.0, body: (size: CGSize, image: CIImage, hole: CIImage)?
+    private(set) var bend: Bend?
+    var behind = CIColor(red: 0.094, green: 0.098, blue: 0.11)
     private var slot: Int, due = false
     var nextAt = DispatchTime.now()
 
@@ -140,7 +190,7 @@ final class Screen {
     var slow = false
     var longEdge = 1200
     var paused = true
-    var onFrame: ((Int, Int, Int, Panel) -> Void)?
+    var onFrame: (([String: Any]) -> Void)?
 
     init(device: NSObject, frames: URL, view: String, slot: Int) throws {
         self.device = device
@@ -174,9 +224,9 @@ final class Screen {
 
     var active: Panel { (inner ? panels.max { $0.id < $1.id } : panels.min { $0.id < $1.id })! }
 
-    func show(inner: Bool) {
-        guard inner != self.inner else { return }
-        self.inner = inner
+    func hinge(_ degrees: Double) {
+        guard degrees != angle || inner != (degrees >= 90) else { return }
+        (angle, inner) = (degrees, degrees >= 90)
         refresh()
     }
 
@@ -214,14 +264,71 @@ final class Screen {
         last = stamp
         let scale = min(1, CGFloat(longEdge) / max(image.extent.width, image.extent.height))
         image = image.samplingLinear().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        var full = Double(max(panel.width, panel.height))
+        bend = panels.count > 1 && inner ? Bend(size: image.extent.size, angle: angle) : nil
+        if let bend {
+            full *= max(bend.size.width, bend.size.height) / max(image.extent.width, image.extent.height)
+            image = folded(image, bend)
+        }
         let size = CGRect(x: 0, y: 0, width: floor(image.extent.width), height: floor(image.extent.height))
         let options = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.85]
         guard let jpeg = context.jpegRepresentation(of: image.cropped(to: size), colorSpace: space, options: options)
         else { return }
         let name = "\(view)-\(slot).jpg"
         do { try jpeg.write(to: frames.appendingPathComponent(name)) } catch { return }
-        onFrame?(slot, Int(size.width), Int(size.height), panel)
+        onFrame?(["slot": slot, "w": Int(size.width), "h": Int(size.height), "panel": panel.id, "turn": panel.turn.rawValue, "full": full, "bent": bend != nil])
         slot = (slot + 1) % Self.ring
+    }
+
+    private func shell(_ size: CGSize, _ rim: Double) -> (image: CIImage, hole: CIImage) {
+        if let body, body.size == size { return (body.image, body.hole) }
+        let outer = CGRect(x: 0, y: 0, width: size.width + 2 * rim, height: size.height + 2 * rim), radius = min(size.width, size.height) * 0.115
+        func canvas() -> CGContext {
+            CGContext(data: nil, width: Int(outer.width.rounded(.up)), height: Int(outer.height.rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
+                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        }
+        let c = canvas(), mask = canvas()
+        mask.addPath(CGPath(roundedRect: outer.insetBy(dx: rim - 1, dy: rim - 1), cornerWidth: radius, cornerHeight: radius, transform: nil))
+        mask.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        mask.fillPath()
+        c.addPath(CGPath(roundedRect: outer.insetBy(dx: 1.5, dy: 1.5), cornerWidth: radius + rim, cornerHeight: radius + rim, transform: nil))
+        c.addPath(CGPath(roundedRect: outer.insetBy(dx: rim, dy: rim), cornerWidth: radius, cornerHeight: radius, transform: nil))
+        c.setFillColor(CGColor(srgbRed: 0.106, green: 0.106, blue: 0.114, alpha: 1))
+        c.fillPath(using: .evenOdd)
+        c.addPath(CGPath(roundedRect: outer.insetBy(dx: 1.5, dy: 1.5), cornerWidth: radius + rim, cornerHeight: radius + rim, transform: nil))
+        c.setStrokeColor(CGColor(srgbRed: 0.357, green: 0.357, blue: 0.376, alpha: 1))
+        c.setLineWidth(3)
+        c.strokePath()
+        let image = CIImage(cgImage: c.makeImage()!), hole = CIImage(cgImage: mask.makeImage()!)
+        body = (size, image, hole)
+        return (image, hole)
+    }
+
+    private func folded(_ screen: CIImage, _ bend: Bend) -> CIImage {
+        let rim = bend.rim, (frame, hole) = shell(screen.extent.size, rim)
+        let glass = screen.transformed(by: CGAffineTransform(translationX: rim, y: rim)).applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: hole])
+        let device = frame.composited(over: glass)
+        let whole = CGRect(x: 0, y: 0, width: screen.extent.width + 2 * rim, height: screen.extent.height + 2 * rim)
+        let l = bend.long / 2, s = bend.short / 2, deep = sin(bend.tilt) / sin(.pi / 4)
+        let canvas = CGRect(x: 0, y: 0, width: bend.size.width.rounded(.up), height: bend.size.height.rounded(.up))
+        var picture = CIImage(color: behind).cropped(to: canvas)
+        for far in [false, true] {
+            let part = bend.across ? CGRect(x: far ? l : 0, y: 0, width: l, height: whole.height) : CGRect(x: 0, y: far ? l : 0, width: whole.width, height: l)
+            let crease = bend.across ? CGPoint(x: l, y: 0) : CGPoint(x: 0, y: l), reach = (far ? 1.0 : -1.0) * l * 0.35
+            let shade = CIFilter(name: "CILinearGradient", parameters: [
+                "inputPoint0": CIVector(cgPoint: crease), "inputPoint1": CIVector(x: crease.x + (bend.across ? reach : 0), y: crease.y + (bend.across ? 0 : reach)),
+                "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0.34 * deep), "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: (far ? 0.03 : 0.1) * deep),
+            ])!.outputImage!.cropped(to: whole)
+            let half = shade.applyingFilter("CISourceAtopCompositing", parameters: [kCIInputBackgroundImageKey: device]).cropped(to: part)
+            let (u0, u1) = far ? (0, l) : (-l, 0)
+            let corners = bend.across
+                ? [bend.corner(u0, s), bend.corner(u1, s), bend.corner(u1, -s), bend.corner(u0, -s)]
+                : [bend.corner(u1, -s), bend.corner(u1, s), bend.corner(u0, s), bend.corner(u0, -s)]
+            picture = half.applyingFilter("CIPerspectiveTransform", parameters: [
+                "inputTopLeft": corners[0], "inputTopRight": corners[1], "inputBottomRight": corners[2], "inputBottomLeft": corners[3],
+            ]).composited(over: picture)
+        }
+        return picture.cropped(to: canvas)
     }
 
     func png(scale: Double) -> Data? {
@@ -250,6 +357,8 @@ final class Input {
     private let usage = symbol("IndigoHIDMessageForHIDArbitrary", as: Usage.self)
     let guest: Guest?
     private var touching: Bool?
+    private enum Landed { case plain, edge, beside }
+    private var bent: Landed?
 
     init(device: NSObject, guest: Guest?) throws {
         self.device = device
@@ -289,14 +398,14 @@ final class Input {
         touching = down ? ours : nil
         if lands, !ours { guest?.revive() }
         if ours {
-            let edges: [UInt32] = [0x104_0000, 0x404_0000, 0x804_0000, 0x204_0000]
+            let edges: [UInt32] = [0x104_0000, 0x404_0000, 0x204_0000, 0x804_0000]
             let at = points.prefix(2).map { let p = native($0, turn); return "\(p.x) \(p.y)" }.joined(separator: " ")
             guest?.post("touch \(panel.deviceName) \(!down ? 2 : lands ? 0 : 1) \(edge && points.count == 1 ? edges[turn.rawValue] : 0) \(at)")
             return
         }
         guard let mouse else { return }
         let target: UInt32 = duo ? 0x4000_0000 | panel.id : 0x32
-        let edges: [UInt32] = [3, 4, 2, 1]
+        let edges: [UInt32] = [3, 4, 1, 2]
         a = native(a, turn)
         if points.count > 1 {
             var b = native(points[1], turn)
@@ -304,6 +413,20 @@ final class Input {
         } else {
             send(mouse(&a, nil, target, down ? 1 : 2, 1, 1, edge ? edges[turn.rawValue] : 0))
         }
+    }
+
+    func touchBent(_ points: [CGPoint], down: Bool, panel: Panel) {
+        guard let p = points.first else { return }
+        if bent == nil {
+            guard down else { return }
+            let near = (-0.02...1.02).contains(p.x) && (-0.02...1.02).contains(p.y)
+            bent = near ? (p.y > 0.965 ? .edge : .plain) : .beside
+        }
+        let kind = bent
+        if !down { bent = nil }
+        guard kind != .beside else { return }
+        let inside = points.map { CGPoint(x: min(1, max(0, $0.x)), y: min(1, max(0, $0.y))) }
+        touch(inside, down: down, edge: kind == .edge, panel: panel, duo: true)
     }
 
     func press(usage code: UInt32, modifiers: [UInt32]) {
@@ -453,14 +576,11 @@ final class Server {
         listener = try NWListener(using: parameters)
         input.guest?.onAngle = { [weak self] in self?.hinge($0) }
         input.guest?.start()
-        screen.onFrame = { [weak self] slot, w, h, panel in
-            self?.tell(["t": "frame", "slot": slot, "w": w, "h": h, "panel": panel.id, "turn": panel.turn.rawValue,
-                         "full": max(panel.width, panel.height)])
-        }
+        screen.onFrame = { [weak self] picture in self?.tell(picture.merging(["t": "frame"]) { a, _ in a }) }
     }
 
     private func hinge(_ degrees: Double) {
-        screen.queue.async { self.screen.show(inner: degrees >= 90) }
+        screen.queue.async { self.screen.hinge(degrees) }
         queue.async { [self] in
             angle = degrees
             let name = degrees < 45 ? "closed" : degrees < 160 ? "book" : "open"
@@ -568,15 +688,27 @@ final class Server {
                 screen.nextAt = .now()
                 let edge = Int(value("edge"))
                 if edge > 0 { screen.longEdge = min(3000, max(300, edge)) }
+                if let hex = m["behind"] as? String, let n = UInt32(hex.dropFirst().prefix(6), radix: 16) {
+                    screen.behind = CIColor(red: Double(n >> 16 & 255) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
+                }
                 screen.refresh()
             }
         case "touch":
             let points = (m["p"] as? [[Double]] ?? []).filter { $0.count == 2 }.map {
                 CGPoint(x: min(1, max(0, $0[0])), y: min(1, max(0, $0[1])))
             }
-            if isAgent, let p = points.first { tell(["t": "finger", "p": [p.x, p.y], "down": m["down"] as? Bool ?? false]) }
-            input.queue.async { [self] in
-                input.touch(points, down: m["down"] as? Bool ?? false, edge: m["edge"] as? Bool ?? false, panel: screen.active, duo: duo)
+            let down = m["down"] as? Bool ?? false, edge = m["edge"] as? Bool ?? false
+            screen.queue.async { [self] in
+                let bend = screen.bend
+                if isAgent, let p = points.first {
+                    let seen = bend?.onPicture(p) ?? p
+                    tell(["t": "finger", "p": [seen.x, seen.y], "down": down])
+                }
+                guard !isAgent, let bend else {
+                    return input.queue.async { [self] in input.touch(points, down: down, edge: edge, panel: screen.active, duo: duo) }
+                }
+                let spots = points.map(bend.onScreen)
+                input.queue.async { [self] in input.touchBent(spots, down: down, panel: screen.active) }
             }
         case "key":
             let mods = (m["mods"] as? [Int] ?? []).map(UInt32.init)
