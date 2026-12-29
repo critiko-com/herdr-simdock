@@ -217,10 +217,10 @@ func agent(_ input: [String], _ place: Place) -> Never {
         var why = "The simulator doesn't answer"
         for _ in 0..<3 {
             do { if let c = Caller(try Running.start(udid, place)) { return c } } catch { why = "\(error)" }
-            if why == "The simulator is off" { break }
+            if why == Simulator.off { break }
             usleep(300_000)
         }
-        fail(why == "The simulator is off" ? "\(devices().first { $0.id == udid }?.name ?? udid) is off. Start it with: simdock use \(udid)" : why)
+        fail(why == Simulator.off ? "\(devices().first { $0.id == udid }?.name ?? udid) is off. Start it with: simdock use \(udid)" : why)
     }
     let caller = connect()
 

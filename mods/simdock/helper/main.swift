@@ -35,6 +35,8 @@ func symbol<T>(_ name: String, as type: T.Type) -> T? {
 }
 
 enum Simulator {
+    static let off = "The simulator is off"
+
     static let developerDir: String = {
         if let dir = ProcessInfo.processInfo.environment["DEVELOPER_DIR"], !dir.isEmpty { return dir }
         let p = Process(), out = Pipe()
@@ -64,7 +66,7 @@ enum Simulator {
         else { throw Failure("CoreSimulator isn't available. Is Xcode installed and selected?") }
         guard let device = devices.first(where: { ($0.value(forKey: "UDID") as? NSUUID)?.uuidString == udid })
         else { throw Failure("No simulator \(udid)") }
-        guard device.value(forKey: "stateString") as? String == "Booted" else { throw Failure("The simulator is off") }
+        guard device.value(forKey: "stateString") as? String == "Booted" else { throw Failure(Simulator.off) }
         return device
     }
 
