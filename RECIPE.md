@@ -1,6 +1,6 @@
-# SimDock
+# SimDock: iOS simulator
 
-Herdr's usual window with a live iOS simulator docked on the right. You click and type in it like a real phone while your terminals keep the rest of the window, and your agent can use the same simulator.
+Herdr's main window with a live iPhone simulator docked on the right, beside your terminals. Pick any iOS simulator from Xcode, iPad and the folding iPhone Duo included, then click, swipe, scroll and type in it, rotate it, take a screenshot or record the screen. Your coding agent uses the same simulator: it taps, types and checks the result itself. Each space keeps its own, so agents in several repos can test their apps at once. It also opens as a simulator pane in any layout.
 
 ![SimDock](preview.png)
 
