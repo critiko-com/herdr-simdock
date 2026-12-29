@@ -134,8 +134,8 @@ struct Bend: Equatable {
     private var eye: Double { long * 1.9 }
 
     init?(size: CGSize, angle: Double) {
-        guard angle >= 90, angle < 176 else { return nil }
-        (w, h, tilt) = (size.width, size.height, (180 - angle) / 2 * .pi / 180)
+        guard angle < 176 else { return nil }
+        (w, h, tilt) = (size.width, size.height, (180 - max(angle, 40)) / 2 * .pi / 180)
     }
 
     private func seen(_ u: Double, _ v: Double) -> (Double, Double) {
@@ -180,7 +180,7 @@ final class Screen {
     private(set) var panels: [Panel] = []
     private var inner = false
     private var last: (surface: UInt32, seed: UInt32, turn: Int, size: Int)?
-    private var angle = 180.0, body: (size: CGSize, image: CIImage, hole: CIImage)?
+    private var angle: Double?, body: (size: CGSize, image: CIImage, hole: CIImage)?
     private(set) var bend: Bend?
     var behind = CIColor(red: 0.094, green: 0.098, blue: 0.11)
     private var slot: Int, due = false
@@ -225,9 +225,24 @@ final class Screen {
     var active: Panel { (inner ? panels.max { $0.id < $1.id } : panels.min { $0.id < $1.id })! }
 
     func hinge(_ degrees: Double) {
-        guard degrees != angle || inner != (degrees >= 90) else { return }
-        (angle, inner) = (degrees, degrees >= 90)
+        guard degrees != angle else { return }
+        if angle == nil { inner = degrees >= 90 }
+        angle = degrees
         refresh()
+    }
+
+    func isLit(_ panel: Panel) -> Bool {
+        guard let surface = panel.surface else { return false }
+        let image = CIImage(ioSurface: surface), peak = image.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: image.extent)])
+        var pixel = [UInt8](repeating: 0, count: 4)
+        context.render(peak, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+        return pixel[0] > 6 || pixel[1] > 6 || pixel[2] > 6
+    }
+
+    private func follow() {
+        guard panels.count > 1, let other = panels.first(where: { $0 !== active }), !isLit(active), isLit(other) else { return }
+        inner.toggle()
+        last = nil
     }
 
     func changed() {
@@ -256,6 +271,7 @@ final class Screen {
     }
 
     private func write() {
+        follow()
         let panel = active
         guard let surface = panel.surface else { return }
         let stamp = (IOSurfaceGetID(surface), IOSurfaceGetSeed(surface), panel.turn.rawValue, longEdge)
@@ -265,7 +281,7 @@ final class Screen {
         let scale = min(1, CGFloat(longEdge) / max(image.extent.width, image.extent.height))
         image = image.samplingLinear().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         var full = Double(max(panel.width, panel.height))
-        bend = panels.count > 1 && inner ? Bend(size: image.extent.size, angle: angle) : nil
+        bend = panels.count > 1 && inner ? Bend(size: image.extent.size, angle: angle ?? 180) : nil
         if let bend {
             full *= max(bend.size.width, bend.size.height) / max(image.extent.width, image.extent.height)
             image = folded(image, bend)
@@ -332,6 +348,7 @@ final class Screen {
     }
 
     func png(scale: Double) -> Data? {
+        follow()
         guard var image = upright(active) else { return nil }
         if scale < 1 {
             let w = (image.extent.width * scale).rounded(), h = (image.extent.height * scale).rounded()
@@ -755,7 +772,7 @@ final class Server {
             let size = (across ? (panel.height, panel.width) : (panel.width, panel.height))
             tell(["t": "state", "angle": angle, "pose": pose, "duo": duo, "udid": udid, "name": device.value(forKey: "name") as? String ?? "",
                   "w": (Double(size.0) / scale).rounded(), "h": (Double(size.1) / scale).rounded(), "active": panel.id,
-                  "panels": screen.panels.map { ["id": $0.id, "name": $0.deviceName, "on": $0.on, "orientation": $0.orientation] as [String: Any] }], only: from)
+                  "panels": screen.panels.map { ["id": $0.id, "name": $0.deviceName, "on": $0.on, "lit": screen.isLit($0), "orientation": $0.orientation] as [String: Any] }], only: from)
         default: break
         }
     }

@@ -33,10 +33,11 @@ simdock command (agent.swift)  <- 127.0.0.1 ------------+
 
 ## iPhone Duo
 
-- Both screens always report that they're on. The hinge decides: the inner one from 90 degrees.
+- Both screens always report that they're on, but iOS blanks the one it isn't using. The helper shows the lit one (`follow`).
+- Don't go by the hinge angle. iOS keeps the inner screen until about 20 degrees when closing, and can keep the cover past 130 when opening in small steps.
 - The inner screen is built a quarter turn from how it's held.
 - `guest` moves the hinge and reports every change, whoever made it.
-- iOS lays apps out around the fold but draws them flat. From 90 to 176 degrees `simdockd` bends the picture itself (`Bend`) and draws the device's body into it, on the panel's background color.
+- iOS lays apps out around the fold but draws them flat. Below 176 degrees `simdockd` bends the picture itself (`Bend`) and draws the device's body into it, on the panel's background color.
 - Touches on a bent picture go back through the same math. Agents always use flat coordinates, and their screenshots are flat.
 
 ## Other simulator quirks
