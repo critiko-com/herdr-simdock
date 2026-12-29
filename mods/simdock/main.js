@@ -1,17 +1,16 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  agents, checking, exec, focused, layout, layoutOptions, nextCommand, pickFiles, props, run, setShared,
-  settings, shared, theme, window,
+  agents, checking, exec, focused, layout, layoutOptions, nextCommand, pickFiles, props, run,
+  settings, spaces, theme, window,
 } from "herdr";
-import { askedFor, chord, desktop, fileName, helperFolder, keyFor, Link, listDevices, simctl } from "./device.js";
+import { chord, desktop, fileName, helperFolder, keyFor, Link, listDevices, remember, simctl, simulators } from "./device.js";
 import { installSimslim, services, simslim, SIMSLIM } from "./services.js";
 import { say, table } from "./strings.js";
 
 const RING = 12;
 const LOAD_MS = 200;
 const FIRST_MS = 800;
-const PICKED = "simdock.devices";
 const ICONS = "mods/simdock/icons";
 const LIVE_AFTER_WHEEL = 90;
 const DROP_IN = /\.(png|jpe?g|heic|gif|webp|mov|mp4|m4v)$/i;
@@ -52,6 +51,10 @@ export default class SimDock extends View {
     });
     if (props()?.part === "button") return;
     this.slot = props()?.slot ?? takeSlot();
+    this.space = focused()?.space ?? "";
+    this.tab = focused()?.tab ?? null;
+    this.chosen = {};
+    this.seen = {};
     this.focus = cx.focus_handle();
     this.devices = null;
     this.phase = { is: "starting" };
@@ -73,7 +76,7 @@ export default class SimDock extends View {
         cx.notify();
       }
     });
-    cx.timer.every(700, (cx) => { this.rest(); if (this.wheel && Date.now() - this.wheel.last > 1000) this.endWheel(cx); });
+    cx.timer.every(500, (cx) => { this.rest(); this.follow(cx); if (this.wheel && Date.now() - this.wheel.last > 1000) this.endWheel(cx); });
   }
 
   async close() {
@@ -82,10 +85,43 @@ export default class SimDock extends View {
     this.link?.close();
   }
 
+  get place() { return /^(panel|pane-1)$/.test(this.slot) ? this.space : `${this.space}/${this.slot}`; }
+
+  others(id) {
+    return spaces().filter((s) => s.id !== this.space && this.chosen[s.id] === id).map((s) => s.name);
+  }
+
   target() {
-    const picked = shared(PICKED)?.[this.slot];
-    const list = this.devices ?? [];
-    return list.find((d) => d.id === picked) ?? list.find((d) => d.on) ?? null;
+    const list = this.devices ?? [], mine = this.chosen[this.place];
+    return list.find((d) => d.id === mine) ?? list.find((d) => d.on && !this.others(d.id).length) ?? null;
+  }
+
+  follow(cx) {
+    if (this.following) return;
+    this.following = true;
+    cx.spawn(async (cx) => {
+      const space = this.slot === "panel" ? focused()?.space ?? this.space : this.space, moved = space !== this.space;
+      this.chosen = await simulators();
+      this.following = false;
+      if (moved) Object.assign(this, { space, menu: null, note: null });
+      const now = this.phase.device?.id, mine = this.chosen[this.place];
+      if (moved || (mine ? mine !== now : this.others(now).length)) this.turnTo(this.target(), cx);
+    });
+  }
+
+  turnTo(device, cx) {
+    this.hurry = true;
+    if (device && device.id === this.phase.device?.id) return;
+    this.link?.close();
+    const before = device && this.seen[device.id];
+    this.picture = before?.picture ?? null;
+    this.order = before?.order ?? Array.from({ length: RING }, (_, i) => i);
+    this.set(device ? (device.on ? "connecting" : this.booting === device.id ? "booting" : "off") : "starting", cx, device ? { device } : {});
+  }
+
+  async wait(cx, ms) {
+    for (let t = 0; t < ms && !this.hurry && !this.closed; t += 100) await sleep(cx, 100);
+    this.hurry = false;
   }
 
   set(is, cx, more = {}) {
@@ -95,49 +131,52 @@ export default class SimDock extends View {
     cx.notify();
   }
 
-  hidden() { return this.slot === "panel" && Boolean(find(layout(), "simdock")?.hidden); }
+  hidden() { return this.slot === "panel" ? Boolean(find(layout(), "simdock")?.hidden) : focused()?.tab !== this.tab; }
 
   rest() {
-    if (!this.link || !this.picture) return;
-    const paused = this.hidden(), slow = window()?.visible === false;
-    if (paused === this.paused && slow === this.slow) return;
-    Object.assign(this, { paused, slow });
-    this.link.send("view", { paused, slow });
+    if (!this.link) return;
+    if (this.hidden()) return this.link.close();
+    this.beat = (this.beat ?? 0) + 1;
+    if (this.beat % 10 === 0) this.link.send("here");
+    const slow = window()?.visible === false;
+    if (!this.picture || slow === this.slow) return;
+    this.slow = slow;
+    this.link.send("view", { slow });
   }
 
   async connect(cx) {
+    this.chosen = await simulators();
     while (!this.closed) {
       let device = null;
       try {
-        if (this.hidden()) { await sleep(cx, 700); continue; }
+        if (this.hidden()) { await this.wait(cx, 700); continue; }
         this.devices = await listDevices();
-        const asked = await askedFor(), wanted = asked && this.devices.find((d) => d.id === asked);
-        if (wanted) this.pick(wanted, cx);
         device = this.target();
-        if (!device) { this.set(this.devices.length ? "pick" : "none", cx); await sleep(cx, 2500); continue; }
+        if (!device) { this.set(this.devices.length ? "pick" : "none", cx); await this.wait(cx, 2500); continue; }
         if (!device.on) {
           this.set(this.booting === device.id ? "booting" : "off", cx, { device });
-          await sleep(cx, 1200);
+          await this.wait(cx, 1200);
           continue;
         }
-        const slow = cx.timer.after(900, (cx) => this.set("building", cx, { device }));
-        try { await helperFolder(); } finally { slow.cancel(); }
+        const late = cx.timer.after(900, (cx) => this.set("building", cx, { device }));
+        try { await helperFolder(); } finally { late.cancel(); }
         this.set(this.booting === device.id ? "booting" : "connecting", cx, { device });
-        this.link = await Link.open(device.id, this.slot, (this.order.at(-1) + 1) % RING);
+        this.link = await Link.open(device.id);
+        if (this.closed) return this.link.close();
         this.booting = null;
-        this.paused = this.slow = false;
+        this.slow = false;
         this.edge = 0;
         this.duo = false;
         this.slim = undefined;
         this.loadState(device, cx);
-        await this.link.read((m) => this.hear(m, device, cx));
+        if (this.target()?.id === device.id) await this.link.read((m) => this.hear(m, device, cx));
       } catch (e) {
         if (this.booting !== device?.id || !device) this.set("error", cx, { device, message: String(e?.message ?? e) });
       }
       this.link?.close();
       this.link = null;
       this.recording = false;
-      await sleep(cx, 1500);
+      await this.wait(cx, 1500);
     }
   }
 
@@ -148,14 +187,16 @@ export default class SimDock extends View {
         this.pad = m.pad;
         this.pose = m.pose;
         this.scale = m.scale;
+        this.recording = m.recording;
         break;
       case "frame": {
         const { link } = this, now = Date.now();
-        link.ready ??= now + FIRST_MS;
+        link.ready ??= now + (this.picture ? 0 : FIRST_MS);
         cx.timer.after(Math.max(LOAD_MS, link.ready - now), (cx) => {
           if (this.link !== link) return;
           this.order = [...this.order.filter((i) => i !== m.slot), m.slot];
           this.picture = m;
+          this.seen[device.id] = { picture: m, order: this.order };
           this.phase = { is: "live", device };
           cx.notify();
         });
@@ -175,14 +216,6 @@ export default class SimDock extends View {
         if (!m.down) cx.timer.after(450, (cx) => { if (this.spot === spot) { this.spot = null; cx.notify(); } });
         break;
       }
-      case "pick": {
-        cx.spawn(async (cx) => {
-          this.devices = await listDevices();
-          const device = this.devices.find((d) => d.id === m.udid);
-          if (device) this.pick(device, cx);
-        });
-        break;
-      }
       case "off": this.link?.close(); break;
     }
     cx.notify();
@@ -190,11 +223,10 @@ export default class SimDock extends View {
 
   pick(device, cx) {
     this.menu = null;
-    setShared(PICKED, { ...shared(PICKED), [this.slot]: device.id });
-    this.link?.close();
-    this.picture = null;
+    this.chosen = { ...this.chosen, [this.place]: device.id };
+    this.work(cx, () => remember(this.place, device.id));
+    this.turnTo(device, cx);
     if (!device.on) this.boot(device, cx);
-    else this.set("connecting", cx, { device });
     cx.notify();
   }
 
@@ -422,7 +454,7 @@ export default class SimDock extends View {
     const behind = theme().background, wanted = `${edge} ${behind}`;
     if (this.link && this.picture && wanted !== this.edge) {
       this.edge = wanted;
-      this.link.send("view", { paused: this.paused, slow: this.slow, edge, behind });
+      this.link.send("view", { slow: this.slow, edge, behind });
     }
     return size;
   }
@@ -516,7 +548,7 @@ export default class SimDock extends View {
         const head = d.os === os ? [] : [div().id(`os-${d.os}`).h(24).px(9).pt(6).flex_none().text_size(11.5).text_color(t.dim).child(d.os)];
         os = d.os;
         const dot = div().size(7).rounded(4).flex_none().when(d.on, (el) => el.bg(t.ansi2)).when(!d.on, (el) => el.border(1).border_color(t.dim));
-        return [...head, this.row(t, `device-${d.id}`, { label: d.name, icon: dot, on: d.id === this.phase.device?.id }, (cx) => this.pick(d, cx))];
+        return [...head, this.row(t, `device-${d.id}`, { label: d.name, icon: dot, on: d.id === this.phase.device?.id, hint: this.others(d.id).join(", ") }, (cx) => this.pick(d, cx))];
       });
       return this.sheet(t, 8, Math.min(300, this.stage.width - 16), rows.length ? rows : [div().p(9).text_color(t.muted).child(this.s.none)]);
     }
@@ -586,21 +618,23 @@ export default class SimDock extends View {
           .on_scroll_wheel((e, cx) => { cx.stop_propagation(); this.scroll(e, cx); })
           .on_pinch((e) => this.pinch(e)))
         .on_drop((e, cx) => this.add(e.paths, cx))
-        .children(this.order.map((i) => shape(image(`mods/simdock-frames/${this.slot}-${i}.jpg`).id(`frame-${i}`).absolute().top(0).left(0).w(size.w).h(size.h), 0)))
+        .children(this.order.map((i) => shape(image(`mods/simdock-frames/${this.phase.device?.id.slice(0, 8)}-${i}.jpg`).id(`frame-${i}`).absolute().top(0).left(0).w(size.w).h(size.h), 0)))
         .when(Boolean(this.spot), (el) => el.child(div().id("spot").absolute().size(30).rounded(15).border(2).border_color("#ffffff").bg("#3b82f6aa")
           .left(this.spot.p[0] * size.w - 15).top(this.spot.p[1] * size.h - 15))));
   }
 
   message(t) {
     const s = this.s, { is, device, message } = this.phase, name = device?.name ?? "";
-    const text = { starting: "", building: s.building, none: s.none, pick: s.pick, off: say(s.off, name), booting: say(s.booting, name), connecting: say(s.connecting, name), error: message }[is] ?? "";
+    const text = { starting: "", building: s.building, none: s.none, pick: s.noneHere, off: say(s.off, name), booting: say(s.booting, name), connecting: say(s.connecting, name), error: message }[is] ?? "";
     const wait = ["starting", "building", "booting", "connecting"].includes(is);
     return v_flex().items_center().gap(12).px(24).text_size(13).text_color(is === "error" ? t.blocked : t.muted)
       .child(icon("simulator", 30).text_color(t.dim))
       .when(wait, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(15).text_color(t.muted).spin(900)))
       .when(Boolean(text), (el) => el.child(div().text_center().child(text)))
       .when(is === "off", (el) => el.child(div().id("boot").px(14).py(6).rounded(7).bg(t.solid).text_color(t.solid_foreground)
-        .hover((h) => h.opacity(0.9)).on_click((_e, cx) => this.boot(device, cx)).child(s.boot)));
+        .hover((h) => h.opacity(0.9)).on_click((_e, cx) => this.boot(device, cx)).child(s.boot)))
+      .when(is === "pick", (el) => el.child(div().id("choose").px(14).py(6).rounded(7).bg(t.solid).text_color(t.solid_foreground)
+        .hover((h) => h.opacity(0.9)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.menu = { id: "devices" }; cx.notify(); }).child(s.pick)));
   }
 
   tools(t) {

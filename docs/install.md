@@ -21,6 +21,7 @@ SimDock runs programs. Say so before installing:
 - It runs `xcrun simctl`, and builds a helper with their Xcode into `~/Library/Caches/herdr-simdock`.
 - The helper runs a small program inside the simulator being shown.
 - They talk over 127.0.0.1 with a secret token. Nothing leaves the Mac.
+- It keeps which space uses which simulator in `data/simdock` in Herdr's folder.
 - Screenshots and recordings go to the Desktop.
 - It runs `brew install` only if the person clicks "Install it with Homebrew" under iOS Services.
 
@@ -78,7 +79,9 @@ herdr-app do layout.switch --name simdock
 "$HERDR/mods/simdock/simdock" screenshot
 ```
 
-Done when the last command prints a path to a picture of the simulator. If a simulator is already on, someone may be using it: ask which one to show.
+`use` gives this space its simulator. If one is already on, someone may be using it: ask which one to choose.
+
+Done when the last command prints a path to a picture of the simulator.
 
 Tell the person: ⌘⇧L goes back to their layout.
 
@@ -87,6 +90,6 @@ Tell the person: ⌘⇧L goes back to their layout.
 ```sh
 HERDR="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 herdr-app do layout.switch --name main
-rm -rf "$HERDR/mods/simdock" "$HERDR/mods/simdock-frames" "$HERDR"/layouts/simdock.*
+rm -rf "$HERDR/mods/simdock" "$HERDR/mods/simdock-frames" "$HERDR/data/simdock" "$HERDR"/layouts/simdock.*
 rm -rf ~/.agents/skills/simdock ~/.claude/skills/simdock ~/Library/Caches/herdr-simdock
 ```

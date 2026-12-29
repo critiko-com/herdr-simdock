@@ -30,6 +30,7 @@ Every color comes from the theme except the device's body. Text is 12 to 13px.
 - **iOS Services** shows memory in use, one switch to start services only when an app needs them, and the groups of services. Without simslim it offers to install it.
 - **Screenshot and record** save to the Desktop. The line below names the file: click it to show it in Finder.
 - **Attach to agent** pastes a screenshot into the prompt of the agent in this tab and doesn't send it.
+- **Spaces:** each remembers its simulator, and the panel changes with the space on screen. A space without one offers *Choose a simulator*. The list says which other space uses a simulator.
 - **No simulator on:** the panel says so and offers *Start it*. While connecting it shows a spinner.
 
 ## Built from
@@ -37,9 +38,9 @@ Every color comes from the theme except the device's body. Text is 12 to 13px.
 - `layouts/simdock.json`, a clone of `main` from Herdr 0.1.21. Added: block `simdock-button` in `tab-row` (`{"mod": "simdock", "props": {"part": "button"}}`), column `simdock` at the end of `sheet` with block `simdock-panel` (`{"mod": "simdock", "props": {"slot": "panel"}}`), and an option `language` (auto, en, ko).
 - `mods/simdock`: `main.js` draws the button, the panel, or a plain pane without props. `device.js` talks to `simctl` and the helper, `services.js` to simslim, `strings.js` has both languages, `icons/` its own drawings.
 - `mods/simdock-frames`: an empty mod whose folder holds the pictures.
-- `mods/simdock/helper`: `main.swift` captures the screen and passes input on, `guest.m` runs inside the simulator, `agent.swift` is the `simdock` command, `build.sh` compiles them.
+- `mods/simdock/helper`: `main.swift` captures the screen and passes input on, `guest.m` runs inside the simulator, `agent.swift` is the `simdock` command, `place.swift` knows which space uses which simulator and which helpers run, `build.sh` compiles them.
 - Shipped mods used: `sheet-tabs`, `spaces`, `agents`, `files`, `changes`, and the spinner of `workspace-chrome`.
-- From `herdr`: `exec`, `shared`, `setShared`, `layout`, `layoutOptions`, `window`, `settings`, `agents`, `focused`, `nextCommand`, `pickFiles`, `run` with `layout.toggle`, `layout.hide`, `pane.focus` and `terminal.paste`.
+- From `herdr`: `exec`, `readTextFile`, `writeTextFile`, `spaces`, `layout`, `layoutOptions`, `window`, `settings`, `agents`, `focused`, `nextCommand`, `pickFiles`, `run` with `layout.toggle`, `layout.hide`, `pane.focus` and `terminal.paste`.
 - Programs: `xcrun simctl`, `swiftc`, `clang`, and `simslim` if installed.
 
 ## Watch out
@@ -48,7 +49,7 @@ Every color comes from the theme except the device's body. Text is 12 to 13px.
 - Xcode's Device Hub cuts off the usual way to send touches. Make your own input devices inside the simulator.
 - A scrollbar wraps its element and drops its position, so a menu needs an outer element.
 - It needs macOS and Xcode, and uses private frameworks that change between versions.
-- One panel shows one simulator. Mods stop in tabs that aren't on screen.
+- A mod doesn't load until its tab is first on screen, and keeps running once it isn't. Let go of the simulator while hidden. Agents in other tabs need a way to their simulator that doesn't go through the panel.
 - Adding photos fails with Xcode 27.3, where `simctl addmedia` itself fails.
 
 More in [docs/how-it-works.md](docs/how-it-works.md).
@@ -62,4 +63,5 @@ More in [docs/how-it-works.md](docs/how-it-works.md).
 - Touch and typing still work with Device Hub open.
 - Rotate, home, screenshot and record work, and the files are on the Desktop.
 - `simdock tap <x> <y> --shot` prints the path of a picture showing the result.
-- Leaving the layout ends `simdockd` within 10 seconds.
+- Two spaces with a simulator each: the panel changes with the space, and agents typing in both at once reach only their own.
+- Leaving the layout ends `simdockd` within 10 seconds, unless an agent used it in the last minute.

@@ -20,6 +20,7 @@ Switch to the SimDock layout with ⌘⇧L, or stay in yours and pick **Simulator
 - **Move it.** Home, rotate, lock, Siri, volume.
 - **Capture.** Save a screenshot, record a video, or attach a screenshot to the agent in the tab.
 - **Set it up.** Dark mode, a clean 9:41 status bar, zoom, any simulator you have.
+- **One per repo.** Each Herdr space remembers its own simulator, and the panel follows you from space to space.
 
 | Fold an iPhone Duo | Save memory |
 |---|---|
@@ -30,9 +31,10 @@ It works while Xcode's Device Hub is open. The panel speaks English and Korean.
 
 ## For your agent
 
-The `simdock` command uses the same simulator you're looking at, and every touch shows as a blue dot.
+The `simdock` command uses the simulator of the space the agent is in, even while you look at another one. Every touch shows as a blue dot.
 
 ```sh
+simdock use "iPhone 17"
 simdock screenshot
 simdock tap 200 420 --shot
 simdock type "hello"
@@ -44,7 +46,7 @@ The [skill](skills/simdock/SKILL.md) teaches it to your agent. You can also hand
 
 ## Good to know
 
-- You install it once, not per repo. A panel shows one simulator, shared by all your spaces.
+- You install it once, not per repo. Several repos at once need a simulator each: agents won't take one that another space uses.
 - On first use it builds a small helper with your Xcode. That helper runs a program inside the simulator and talks to the panel on this Mac only.
 - It relies on private parts of Xcode, so an Xcode update can break it. Made with Xcode 27.3 on Apple silicon.
 - Adding photos fails with Xcode 27.3, because Xcode's own `simctl addmedia` does.

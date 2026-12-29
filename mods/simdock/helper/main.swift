@@ -79,15 +79,6 @@ extension Simulator {
               let n = (type.value(forKey: "mainScreenScale") as? NSNumber)?.doubleValue, n > 0 else { return 3 }
         return n
     }
-
-    static func takeOver(_ view: String) {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("simdock-\(getuid())-\(view).pid")
-        if let text = try? String(contentsOf: file, encoding: .utf8), let pid = pid_t(text), pid != getpid() {
-            var path = [CChar](repeating: 0, count: 4096)
-            if proc_pidpath(pid, &path, 4096) > 0, String(cString: path).hasSuffix("/simdockd") { kill(pid, SIGTERM) }
-        }
-        try? String(getpid()).write(to: file, atomically: true, encoding: .utf8)
-    }
 }
 
 enum Turn: Int { case none = 0, right, half, left }
@@ -174,7 +165,7 @@ struct Bend: Equatable {
 final class Screen {
     let queue = DispatchQueue(label: "simdock.screen", qos: .userInteractive)
     private let device: NSObject
-    private let frames: URL, view: String
+    private let frames: URL, name: String
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let space = CGColorSpace(name: CGColorSpace.sRGB)!
     private(set) var panels: [Panel] = []
@@ -187,16 +178,24 @@ final class Screen {
     var nextAt = DispatchTime.now()
 
     static let ring = 12
+
+    static func next(_ frames: URL, _ name: String) -> Int {
+        let newest = (0..<ring).compactMap { i -> (Int, Date)? in
+            let path = frames.appendingPathComponent("\(name)-\(i).jpg").path
+            return ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date).map { (i, $0) }
+        }.max { $0.1 < $1.1 }
+        return newest.map { ($0.0 + 1) % ring } ?? 0
+    }
     var slow = false
     var longEdge = 1200
     var paused = true
     var onFrame: (([String: Any]) -> Void)?
 
-    init(device: NSObject, frames: URL, view: String, slot: Int) throws {
+    init(device: NSObject, frames: URL, name: String) throws {
         self.device = device
-        self.slot = slot % Self.ring
+        self.slot = Self.next(frames, name)
         self.frames = frames
-        self.view = view
+        self.name = name
         guard let io = object(device, "io") else { throw Failure("The simulator has no screen") }
         _ = object(io, "updateIOPorts")
         let ports = object(io, "deviceIOPorts") as? [AnyObject] ?? []
@@ -239,7 +238,7 @@ final class Screen {
         return pixel[0] > 6 || pixel[1] > 6 || pixel[2] > 6
     }
 
-    private func follow() {
+    func follow() {
         guard panels.count > 1, let other = panels.first(where: { $0 !== active }), !isLit(active), isLit(other) else { return }
         inner.toggle()
         last = nil
@@ -290,8 +289,7 @@ final class Screen {
         let options = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.85]
         guard let jpeg = context.jpegRepresentation(of: image.cropped(to: size), colorSpace: space, options: options)
         else { return }
-        let name = "\(view)-\(slot).jpg"
-        do { try jpeg.write(to: frames.appendingPathComponent(name)) } catch { return }
+        do { try jpeg.write(to: frames.appendingPathComponent("\(name)-\(slot).jpg")) } catch { return }
         onFrame?(["slot": slot, "w": Int(size.width), "h": Int(size.height), "panel": panel.id, "turn": panel.turn.rawValue, "full": full, "bent": bend != nil])
         slot = (slot + 1) % Self.ring
     }
@@ -573,20 +571,22 @@ final class Server {
     private let token = UUID().uuidString
     private let queue = DispatchQueue(label: "simdock.server")
     private var listener: NWListener!
-    private let view: String
+    private let place: Place
+    private var lastAgent = Date.distantPast
     private var clients: [ObjectIdentifier: NWConnection] = [:]
     private var agents: Set<ObjectIdentifier> = []
+    private var heard: [ObjectIdentifier: Date] = [:]
     private var holding: Int?
     private var pose = "", angle = 0.0, recorder: Process?, leaving: DispatchWorkItem?
 
-    init(udid: String, frames: URL, view: String, slot: Int, guest: String?) throws {
+    init(udid: String, place: Place) throws {
         Simulator.load()
         self.udid = udid
-        self.view = view
+        self.place = place
         device = try Simulator.device(udid)
         duo = Simulator.typeIdentifier(device).hasSuffix(".iPhone-Duo")
-        screen = try Screen(device: device, frames: frames, view: view, slot: slot)
-        input = try Input(device: device, guest: guest.map { Guest(udid: udid, path: $0) })
+        screen = try Screen(device: device, frames: place.frames, name: Place.name(udid))
+        input = try Input(device: device, guest: place.guest.map { Guest(udid: udid, path: $0) })
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         (parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)?.noDelay = true
@@ -610,9 +610,8 @@ final class Server {
         listener.stateUpdateHandler = { [self] state in
             switch state {
             case .ready:
-                Running.write(view: view, port: Int(listener.port!.rawValue), token: token, udid: udid)
-                let ready: [String: Any] = ["port": Int(listener.port!.rawValue), "token": token]
-                print(String(decoding: try! JSONSerialization.data(withJSONObject: ready), as: UTF8.self))
+                Running(udid: udid, port: Int(listener.port!.rawValue), token: token, pid: getpid(), program: place.program).write(place)
+                print("ready")
                 fflush(stdout)
                 freopen("/dev/null", "w", stdout)
                 leaveSoon()
@@ -624,6 +623,7 @@ final class Server {
         let watch = DispatchSource.makeTimerSource(queue: queue)
         watch.schedule(deadline: .now() + 2, repeating: 2)
         watch.setEventHandler { [self] in
+            for (id, c) in clients where Date().timeIntervalSince(heard[id] ?? Date()) > 30 { c.cancel(); gone(id) }
             if device.value(forKey: "stateString") as? String != "Booted" { tell(["t": "off"]); queue.asyncAfter(deadline: .now() + 0.2) { self.quit() } }
         }
         watch.resume()
@@ -633,15 +633,20 @@ final class Server {
     private func quit() -> Never {
         recorder?.interrupt(); recorder?.waitUntilExit()
         screen.stop(); input.guest?.stop()
-        Running.remove(view: view)
+        Running.remove(udid, place)
         exit(0)
     }
 
-    private func leaveSoon() {
+    private func leaveSoon(_ seconds: Double = 6) {
         leaving?.cancel()
-        let work = DispatchWorkItem { [self] in if panels.isEmpty { quit() } }
+        let work = DispatchWorkItem { [self] in
+            let busy = 60 - Date().timeIntervalSince(lastAgent)
+            if !clients.isEmpty { return }
+            if recorder != nil || busy > 0 { return leaveSoon(max(2, busy)) }
+            quit()
+        }
         leaving = work
-        queue.asyncAfter(deadline: .now() + 6, execute: work)
+        queue.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     private var panels: [NWConnection] { clients.filter { !agents.contains($0.key) }.map(\.value) }
@@ -666,15 +671,25 @@ final class Server {
             let hello = String(decoding: buffer[..<end], as: UTF8.self)
             guard hello == token || hello == "\(token) agent" else { return c.cancel() }
             clients[ObjectIdentifier(c)] = c
+            heard[ObjectIdentifier(c)] = Date()
             if hello != token {
                 agents.insert(ObjectIdentifier(c))
+                lastAgent = Date()
                 return listen(c, Data(buffer[(end + 1)...]))
             }
             leaving?.cancel()
-            tell(["t": "hello", "duo": duo, "pad": Simulator.typeIdentifier(device).contains(".iPad"), "ring": Screen.ring, "pose": pose, "scale": Simulator.scale(device)])
+            tell(["t": "hello", "duo": duo, "pad": Simulator.typeIdentifier(device).contains(".iPad"), "ring": Screen.ring, "pose": pose, "scale": Simulator.scale(device), "recording": recorder != nil], only: c)
             screen.queue.async { [self] in screen.paused = false; screen.refresh() }
             listen(c, Data(buffer[(end + 1)...]))
         }
+    }
+
+    private func gone(_ id: ObjectIdentifier) {
+        guard clients.removeValue(forKey: id) != nil else { return }
+        heard[id] = nil
+        if agents.remove(id) != nil { lastAgent = Date() }
+        if panels.isEmpty { screen.queue.async { self.screen.paused = true } }
+        if clients.isEmpty { leaveSoon() }
     }
 
     private func listen(_ c: NWConnection, _ buffer: Data) {
@@ -684,11 +699,10 @@ final class Server {
             buffer = Data(buffer[(end + 1)...])
         }
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [self] data, _, done, error in
-            if let data { listen(c, buffer + data); return }
+            if let data { heard[ObjectIdentifier(c)] = Date(); listen(c, buffer + data); return }
             if done || error != nil {
                 c.cancel()
-                clients[ObjectIdentifier(c)] = nil
-                if agents.remove(ObjectIdentifier(c)) == nil, panels.isEmpty { screen.queue.async { self.screen.paused = true }; leaveSoon() }
+                gone(ObjectIdentifier(c))
             }
         }
     }
@@ -700,7 +714,6 @@ final class Server {
         switch act {
         case "view":
             screen.queue.async { [self] in
-                screen.paused = m["paused"] as? Bool ?? false
                 screen.slow = m["slow"] as? Bool ?? false
                 screen.nextAt = .now()
                 let edge = Int(value("edge"))
@@ -756,7 +769,6 @@ final class Server {
             let next = now == 3 && !inner && !Simulator.typeIdentifier(device).contains(".iPad") ? 1 : (now + 3) % 4
             if input.orientation([1, 4, 2, 3][next], duo: duo) { holding = next } else { tell(["t": "error", "what": "rotate"]) }
         }
-        case "pick": tell(["t": "pick", "udid": m["udid"] as? String ?? ""])
         case "sync": input.queue.async { [self] in tell(["t": "done"], only: from) }
         case "pose":
             let name = m["name"] as? String ?? ""
@@ -767,12 +779,14 @@ final class Server {
             }
         case "screenshot": screenshot(m, for: isAgent ? from : nil)
         case "record": record(m["path"] as? String)
-        case "state":
+        case "state": screen.queue.async { [self, angle, pose] in
+            screen.follow()
             let panel = screen.active, scale = Simulator.scale(device), across = panel.turn == .left || panel.turn == .right
             let size = (across ? (panel.height, panel.width) : (panel.width, panel.height))
             tell(["t": "state", "angle": angle, "pose": pose, "duo": duo, "udid": udid, "name": device.value(forKey: "name") as? String ?? "",
                   "w": (Double(size.0) / scale).rounded(), "h": (Double(size.1) / scale).rounded(), "active": panel.id,
                   "panels": screen.panels.map { ["id": $0.id, "name": $0.deviceName, "on": $0.on, "lit": screen.isLit($0), "orientation": $0.orientation] as [String: Any] }], only: from)
+        }
         default: break
         }
     }
@@ -846,31 +860,23 @@ final class Server {
 
 setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
-if CommandLine.arguments.dropFirst().first == "do" { agent(Array(CommandLine.arguments.dropFirst(2))) }
-var options: [String: String] = [:]
-var rest = Array(CommandLine.arguments.dropFirst(2))
-while rest.count >= 2 { options[String(rest[0].dropFirst(2))] = rest[1]; rest.removeFirst(2) }
-guard let udid = options["udid"], let frames = options["frames"], let view = options["view"] else {
-    fail("usage: simdockd start --udid <UDID> --frames <dir> --view <name> [--guest <program>]")
-}
+let words = Array(CommandLine.arguments.dropFirst())
+func option(_ name: String) -> String? { words.firstIndex(of: name).flatMap { words.indices.contains($0 + 1) ? words[$0 + 1] : nil } }
+guard words.count >= 3, words[1] == "--home" else { fail("usage: simdockd start|serve|do --home <Herdr's folder> ...") }
+let place = Place(home: URL(fileURLWithPath: words[2]))
 
-switch CommandLine.arguments[1] {
+switch words[0] {
+case "do": agent(Array(words.dropFirst(3)), place)
 case "start":
-    let child = Process(), out = Pipe(), err = Pipe()
-    child.executableURL = Bundle.main.executableURL
-    child.arguments = ["serve"] + CommandLine.arguments.dropFirst(2)
-    child.standardInput = FileHandle.nullDevice
-    child.standardOutput = out
-    child.standardError = err
-    do { try child.run() } catch { fail("\(error)") }
-    let line = out.fileHandleForReading.availableData
-    if line.isEmpty {
-        fail(String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-    FileHandle.standardOutput.write(line)
+    guard let udid = option("--udid") else { fail("start needs --udid") }
+    do {
+        let running = try Running.start(udid, place)
+        print(String(decoding: try JSONSerialization.data(withJSONObject: ["port": running.port, "token": running.token]), as: UTF8.self))
+    } catch { fail("\(error)") }
 case "serve":
+    guard let udid = option("--udid") else { fail("serve needs --udid") }
     setsid()
-    Simulator.takeOver(view)
-    do { try Server(udid: udid, frames: URL(fileURLWithPath: frames), view: view, slot: Int(options["slot"] ?? "") ?? 0, guest: options["guest"]).run() } catch { fail("\(error)") }
-default: fail("Unknown command \(CommandLine.arguments[1])")
+    place.tidy()
+    do { try Server(udid: udid, place: place).run() } catch { fail("\(error)") }
+default: fail("Unknown command \(words[0])")
 }

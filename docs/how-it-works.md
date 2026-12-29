@@ -16,7 +16,8 @@ simdock command (agent.swift)  <- 127.0.0.1 ------------+
 - Herdr shows an image only from a file in its home, and shows nothing while a changed file loads. So all 12 are stacked, and a new one comes to the front after 200 ms.
 - The first picture waits 800 ms. Until then Herdr shows whatever that file held before, maybe another simulator.
 - The files live in their own mod. A write inside `mods/simdock` would reload SimDock.
-- A covered window gets one picture a second. A hidden panel gets none.
+- The files are named after the simulator, so going back to one shows its last picture at once.
+- A covered window gets one picture a second. Without a panel there are none.
 
 ## Touch and keys
 
@@ -48,21 +49,29 @@ simdock command (agent.swift)  <- 127.0.0.1 ------------+
 - Siri is a long press on the side button.
 - Simulator objects are remote proxies. Call their methods; key-value coding fails on many of them.
 
+## Spaces
+
+- `data/simdock/spaces.json` in Herdr's folder says which simulator each space uses. The panel and the `simdock` command both read and write it, so it's the only truth.
+- The side panel looks at it twice a second and goes with the space on screen. A pane belongs to the space it was opened in.
+- A space without a simulator of its own shows a running one that no other space uses. That's only to look at: the command refuses until someone chooses.
+- The command finds its space through `$HC_TERMINAL_ID` and `herdr-app ls`. Outside Herdr it goes with the space on screen.
+
 ## Helper
 
 - `build.sh` compiles with the active Xcode, once per version of the sources and of Xcode. Nothing prebuilt is shipped.
-- One helper per view: `panel`, or `pane-1` and up. A new one ends the old one, so two never write the same files.
-- It exits about 6 seconds after its last panel leaves. Agents don't keep it alive.
+- One helper per simulator, shared by every panel and agent that uses it. `simdockd start` returns the running one, or starts it. A lock keeps two from starting at once.
+- After an update, a helper of the old build is replaced.
+- Panels say `here` every 5 seconds. The helper drops one it hasn't heard from in 30, because reloading a mod can leave a connection open.
+- It exits about 6 seconds after its last panel leaves, but not within a minute of an agent's last command, nor while it records.
 - The first line a client sends must be the token. Other programs and web pages that find the port get nothing.
-- Its port and token are in `~/Library/Caches/herdr-simdock/run/<view>.json`, readable only by the user.
-- If the shown simulator is off, no helper runs. `simdock use` then leaves the UDID in `run/pick`, and the panel reads it.
+- Its port and token are in `data/simdock/run/<UDID>.json` in Herdr's folder, readable only by the user.
 
 ## Panel
 
 - Mods are gpui-kit JavaScript, not a browser. No DOM, `setTimeout` or `TextEncoder`.
 - `overflow_*_scrollbar()` wraps its element and drops its position and size. Put the scrolling part inside.
 - A press outside a menu reaches the menu before the button under it. `shut` keeps that press from opening the menu again.
-- Herdr stops mods in tabs that aren't on screen. An agent in a background space can't use the simulator of its own pane.
+- Herdr doesn't load a mod in a tab until that tab is first on screen, and keeps it running afterwards. So agents have their own way to the helper and don't go through the panel, and a pane lets go of the helper while its tab isn't shown.
 
 ## iOS Services
 
