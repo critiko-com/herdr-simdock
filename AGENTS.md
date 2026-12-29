@@ -32,13 +32,13 @@ herdr-app check ~/.config/herdr-app/mods/simdock
 sh mods/simdock/helper/build.sh
 ```
 
+Then look at it: `herdr-app do layout.switch --name simdock`, `herdr-app shot out.png`. A passing check doesn't mean it draws right. If the window is covered, `shot` is one frame behind: take two.
+
 Before you commit, run what CI runs:
 
 ```sh
 sh scripts/check.sh
 ```
-
-Then look at it: `herdr-app do layout.switch --name simdock`, `herdr-app shot out.png`. A passing check doesn't mean it draws right. If the window is covered, `shot` is one frame behind: take two.
 
 Herdr's own API is in `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts`.
 
