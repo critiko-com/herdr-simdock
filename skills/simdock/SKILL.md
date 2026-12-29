@@ -1,0 +1,43 @@
+---
+name: simdock
+description: Look at and use the iOS simulator shown in Herdr's SimDock panel - screenshots, taps, typing, rotation, folding. Use when running, testing or checking an iOS app while working in Herdr, or when the user mentions the simulator panel.
+---
+
+# SimDock
+
+SimDock shows an iOS simulator inside Herdr. Its `simdock` command uses that same
+simulator, so the user watches what you do (each touch shows as a blue dot).
+
+The command is `~/.config/herdr-app/mods/simdock/simdock`. Run `simdock help` for all of it.
+
+```sh
+simdock show                      # open SimDock beside you if it isn't; prints the device
+simdock status                    # name, UDID, size in points
+simdock tap 200 420 --shot        # tap, wait until still, print a screenshot's path
+simdock type "안녕 hello" --shot   # into the focused field, any language
+simdock swipe 200 700 200 200     # or: simdock scroll down
+simdock key cmd-a backspace       # enter, tab, escape, arrows, cmd-... 
+simdock home | rotate | lock | fold open
+```
+
+## How to work
+
+1. `simdock show`, then `simdock status`. Check that it's the simulator you mean.
+   The user or another agent may be using the one on show: before you change
+   which one it is (`simdock use <name>`) or touch an app that isn't yours, ask.
+2. Build, install and launch with that UDID:
+   `xcodebuild ... -destination "id=<UDID>"`, `xcrun simctl install <UDID> <App.app>`,
+   `xcrun simctl launch <UDID> <bundle id>`.
+3. `simdock screenshot` and read the picture it names. One pixel is one point, so
+   the position of something in the picture is where to tap. No conversion.
+4. Act with `--shot` and read the new picture before the next step. Don't guess
+   positions from an older one: scrolling, rotating and folding move everything.
+
+If an iOS feature fails only here (contacts, push, widgets), its service may be
+turned off: `simslim status <UDID>`.
+
+Text goes to the focused field, so tap it first. A blinking cursor never holds
+still, so `--shot` can take up to 4 seconds there.
+
+If a command says SimDock isn't showing a simulator, run `simdock show`. In
+sandboxed shells it needs access to 127.0.0.1 and `~/Library/Caches/herdr-simdock`.

@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "SimDock",
+  "focusable": true,
+  "palette": [
+    { "title": "Simulator beside this pane", "command": "pane.split", "args": { "direction": "right", "mod": "simdock" }, "words": "ios iphone simdock 시뮬레이터" }
+  ]
+}

@@ -1,0 +1,52 @@
+# SimDock
+
+Your iOS simulator, live, in Herdr's side panel. Click it, type in it, fold it, and let your agent use it too.
+
+![SimDock](preview.png)
+
+## Install
+
+Paste this to an agent in Herdr:
+
+> Install https://github.com/critiko-com/herdr-simdock in my Herdr. Follow its docs/install.md.
+
+You need macOS and Xcode with at least one simulator. To do it yourself, see [docs/install.md](docs/install.md).
+
+## Use
+
+Switch to the SimDock layout with ⌘⇧L, or stay in yours and pick **Simulator beside this pane** from the command palette (⌘⇧P).
+
+- **Touch and type.** Click, drag, scroll, Option for two fingers, your keyboard, ⌘V from the Mac.
+- **Move it.** Home, rotate, lock, Siri, volume. Fold and unfold an iPhone Duo.
+- **Capture.** Save a screenshot, record a video, or attach a screenshot to the agent in the tab.
+- **Set it up.** Dark mode, a clean 9:41 status bar, zoom, any simulator you have.
+- **Save memory.** *Device > iOS Services* starts background services only when an app needs them. Needs [simslim](https://github.com/MobAI-App/simslim).
+
+It works while Xcode's Device Hub is open. The panel speaks English and Korean.
+
+## For your agent
+
+The `simdock` command uses the same simulator you're looking at, and every touch shows as a blue dot.
+
+```sh
+simdock screenshot
+simdock tap 200 420 --shot
+simdock type "hello"
+```
+
+The [skill](skills/simdock/SKILL.md) teaches it to your agent.
+
+## Good to know
+
+- You install it once, not per repo. A panel shows one simulator, shared by all your spaces.
+- On first use it builds a small helper with your Xcode. That helper runs a program inside the simulator and talks to the panel on this Mac only.
+- It relies on private parts of Xcode, so an Xcode update can break it. Made with Xcode 27.3 on Apple silicon.
+- Adding photos fails with Xcode 27.3, because Xcode's own `simctl addmedia` does.
+
+## More
+
+[How it works](docs/how-it-works.md) · [Build it from scratch](RECIPE.md) · [Work on it](AGENTS.md)
+
+## License
+
+[MIT](LICENSE). `guest.m` is adapted from [serve-sim](https://github.com/EvanBacon/serve-sim) and the layout from Herdr's own, both [Apache-2.0](mods/simdock/helper/LICENSE-APACHE-2.0). iOS Services is the work of [simslim](https://github.com/MobAI-App/simslim) (MIT), which you install separately.
