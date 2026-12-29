@@ -1,8 +1,8 @@
-# SimDock
+# SimDock: a live iOS simulator for Herdr
 
-Your iOS simulator, live, in Herdr's side panel. Click it, type in it, fold it, and let your agent use it too.
+Use any iPhone or iPad simulator from Xcode in [Herdr](https://herdr.dev)'s side panel, beside your terminals. Click it, type in it, fold it, and let your coding agent use it too.
 
-![SimDock](preview.png)
+![SimDock: an iPhone simulator beside the terminals in Herdr](preview.png)
 
 ## Install
 
