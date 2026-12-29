@@ -25,7 +25,7 @@ simdock command (agent.swift)  <- 127.0.0.1 ------------+
 - A wrong target number in an Indigo message crashes `backboardd`. Don't experiment with them.
 - `displayUUID` ties a touch screen to a display. `CADisplay` calls them `primary` and, for the inner screen of a Duo, `primary-1`.
 - Coordinates are fractions of the display as built, so `simdockd` turns them by the current orientation.
-- A home swipe needs edge bits in the touch. The values were read from the messages SimulatorKit makes.
+- A home swipe needs edge bits in the touch: `0x40000` plus the direction it moves on the display as built (up, left, down, right for turns 0 to 3). The values were read from the messages SimulatorKit makes.
 - The keyboard is created on the first key, because iOS hides its own keyboard when one exists. Without `Authenticated`, iOS silently refuses ⌘V.
 - Text a US keyboard can't type is sent as a Unicode event.
 - Cancel each virtual device before `guest` exits, or it crashes.
@@ -36,6 +36,8 @@ simdock command (agent.swift)  <- 127.0.0.1 ------------+
 - Both screens always report that they're on. The hinge decides: the inner one from 90 degrees.
 - The inner screen is built a quarter turn from how it's held.
 - `guest` moves the hinge and reports every change, whoever made it.
+- iOS lays apps out around the fold but draws them flat. From 90 to 176 degrees `simdockd` bends the picture itself (`Bend`) and draws the device's body into it, on the panel's background color.
+- Touches on a bent picture go back through the same math. Agents always use flat coordinates, and their screenshots are flat.
 
 ## Other simulator quirks
 

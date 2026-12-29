@@ -14,7 +14,7 @@ Left to right:
 - **Simulator panel**, 420px (300 to 1100), sharing the sheet's 11px corners and 1px divider. Top to bottom:
   - 36px row: *Edit*, *Device*, *View* menus, and a close button.
   - 34px row: the simulator's name and iOS version, which opens a list of simulators with a green dot on running ones. Then zoom out, fit, actual size, zoom in.
-  - The device, centered: the live screen with rounded corners in a `#1b1b1d` body with a `#5b5b60` rim. A folded iPhone Duo is square along its hinge.
+  - The device, centered: the live screen with rounded corners in a `#1b1b1d` body with a `#5b5b60` rim. A folded iPhone Duo is square along its hinge; a half-open one is drawn bent like a book, with a soft shadow at the fold.
   - A floating 38px toolbar: home, rotate, then fold, half open and unfold on a Duo, then screenshot, record, attach to agent.
   - One 26px line for what just happened.
 
@@ -25,6 +25,7 @@ Every color comes from the theme except the device's body. Text is 12 to 13px.
 - **Agents** look as they do in `main`: a spinner while working, a red badge when blocked, a dot when done, a ring when idle.
 - **Screen:** click, drag, wheel, Option for two fingers. A drag from the bottom edge goes home. Clicking the screen gives it the keyboard.
 - **An agent's touch** shows as a 30px blue dot with a white ring.
+- **Folding** moves on screen as it does on the device, whoever folds it.
 - **Menus** open under their button and close on a second click or a click elsewhere. *Edit* has the clipboard, *Device* the appearance, status bar, iOS Services, keyboard, photos, lock, Siri and volume, *View* the zoom.
 - **iOS Services** shows memory in use, one switch to start services only when an app needs them, and the groups of services. Without simslim it offers to install it.
 - **Screenshot and record** save to the Desktop. The line below names the file: click it to show it in Finder.
@@ -56,7 +57,7 @@ More in [docs/how-it-works.md](docs/how-it-works.md).
 
 - `herdr-app check` passes for `simdock` and `simdock-frames`.
 - The panel shows a running simulator, and changes on the device show up in it.
-- A click lands on the same spot of the device, folded, unfolded and turned.
+- A click lands on the same spot of the device: folded, half open, unfolded and turned.
 - Typing reaches the focused field, capital letters and symbols included.
 - Touch and typing still work with Device Hub open.
 - Rotate, home, screenshot and record work, and the files are on the Desktop.
