@@ -22,6 +22,8 @@ Switch to the SimDock layout with ⌘⇧L, or stay in yours and pick **Simulator
 - **Set it up.** Dark mode, a clean 9:41 status bar, zoom, any simulator you have.
 - **Save memory.** *Device > iOS Services* starts background services only when an app needs them. Needs [simslim](https://github.com/MobAI-App/simslim).
 
+<img src="docs/images/ios-services.png" width="320" alt="The iOS Services menu: memory in use, a switch to start services only when an app needs them, and the groups of services">
+
 It works while Xcode's Device Hub is open. The panel speaks English and Korean.
 
 ## For your agent
@@ -34,7 +36,9 @@ simdock tap 200 420 --shot
 simdock type "hello"
 ```
 
-The [skill](skills/simdock/SKILL.md) teaches it to your agent.
+The [skill](skills/simdock/SKILL.md) teaches it to your agent. You can also hand over a screenshot yourself, with the last button under the simulator:
+
+![A simulator screenshot attached to an agent's prompt](docs/images/attach.png)
 
 ## Good to know
 
