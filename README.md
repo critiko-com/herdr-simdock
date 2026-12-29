@@ -17,12 +17,14 @@ You need macOS and Xcode with at least one simulator. To do it yourself, see [do
 Switch to the SimDock layout with ⌘⇧L, or stay in yours and pick **Simulator beside this pane** from the command palette (⌘⇧P).
 
 - **Touch and type.** Click, drag, scroll, Option for two fingers, your keyboard, ⌘V from the Mac.
-- **Move it.** Home, rotate, lock, Siri, volume. Fold and unfold an iPhone Duo.
+- **Move it.** Home, rotate, lock, Siri, volume.
 - **Capture.** Save a screenshot, record a video, or attach a screenshot to the agent in the tab.
 - **Set it up.** Dark mode, a clean 9:41 status bar, zoom, any simulator you have.
-- **Save memory.** *Device > iOS Services* starts background services only when an app needs them. Needs [simslim](https://github.com/MobAI-App/simslim).
 
-<img src="docs/images/ios-services.png" width="320" alt="The iOS Services menu: memory in use, a switch to start services only when an app needs them, and the groups of services">
+| Fold an iPhone Duo | Save memory |
+|---|---|
+| <img src="docs/images/half-open.png" width="360" alt="A half-open iPhone Duo in the panel, drawn bent like a book, with buttons to fold, half open and unfold it"> | <img src="docs/images/ios-services.png" width="360" alt="The iOS Services menu: memory in use, a switch to start services only when an app needs them, and the groups of services"> |
+| Closed, half open or flat. It follows the hinge, and you can still tap anywhere on it. | *Device > iOS Services* starts background services only when an app needs them. Needs [simslim](https://github.com/MobAI-App/simslim). |
 
 It works while Xcode's Device Hub is open. The panel speaks English and Korean.
 
