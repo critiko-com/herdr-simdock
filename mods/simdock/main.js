@@ -205,8 +205,8 @@ export default class SimDock extends View {
         cx.timer.after(Math.max(LOAD_MS, link.ready - now), (cx) => {
           if (this.link !== link) return;
           this.order = [...this.order.filter((i) => i !== m.slot), m.slot];
-          this.picture = m;
-          this.seen[device.id] = { picture: m, order: this.order };
+          this.picture = { ...m, from: device.id.slice(0, 8), pad: this.pad, duo: this.duo, scale: this.scale };
+          this.seen[device.id] = { picture: this.picture, order: this.order };
           this.phase = { is: "live", device };
           cx.notify();
         });
@@ -457,7 +457,7 @@ export default class SimDock extends View {
     const pic = this.picture ?? { w: 1, h: 2, full: 2600 };
     const room = { w: this.stage.width - 36, h: this.stage.height - 48 };
     const fitted = Math.min(room.w / pic.w, room.h / pic.h);
-    const actual = pic.full / this.scale / Math.max(pic.w, pic.h);
+    const actual = pic.full / (pic.scale ?? this.scale) / Math.max(pic.w, pic.h);
     const k = Math.max(0.05, this.zoom === null ? fitted : this.zoom * actual);
     const size = { w: Math.round(pic.w * k), h: Math.round(pic.h * k), zoom: k / actual };
     const edge = Math.min(pic.full, Math.ceil((Math.max(size.w, size.h) * 2 * (settings().zoom ?? 1)) / 200) * 200);
@@ -607,9 +607,10 @@ export default class SimDock extends View {
   }
 
   corners(size) {
-    const short = Math.min(size.w, size.h), round = short * (this.pad ? 0.025 : this.duo ? 0.115 : 0.135);
-    if (!this.duo || this.picture?.panel !== 1) return [round, round, round, round];
-    const tight = short * 0.02, folded = [tight, round, round, tight], turn = this.picture.turn;
+    const { pad, duo, panel, turn } = this.picture;
+    const short = Math.min(size.w, size.h), round = short * (pad ? 0.025 : duo ? 0.115 : 0.135);
+    if (!duo || panel !== 1) return [round, round, round, round];
+    const tight = short * 0.02, folded = [tight, round, round, tight];
     return folded.map((_, i) => folded[(i - turn + 4) % 4]);
   }
 
@@ -628,7 +629,7 @@ export default class SimDock extends View {
           .on_scroll_wheel((e, cx) => { cx.stop_propagation(); this.scroll(e, cx); })
           .on_pinch((e) => this.pinch(e)))
         .on_drop((e, cx) => this.add(e.paths, cx))
-        .children(this.order.map((i) => shape(image(`mods/simdock-frames/${this.phase.device?.id.slice(0, 8)}-${i}.jpg`).id(`frame-${i}`).absolute().top(0).left(0).w(size.w).h(size.h), 0)))
+        .children(this.order.map((i) => shape(image(`mods/simdock-frames/${this.picture.from}-${i}.jpg`).id(`frame-${i}`).absolute().top(0).left(0).w(size.w).h(size.h), 0)))
         .when(Boolean(this.spot), (el) => el.child(div().id("spot").absolute().size(30).rounded(15).border(2).border_color("#ffffff").bg("#3b82f6aa")
           .left(this.spot.p[0] * size.w - 15).top(this.spot.p[1] * size.h - 15))));
   }
